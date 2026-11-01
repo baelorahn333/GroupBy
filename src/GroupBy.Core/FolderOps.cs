@@ -1,0 +1,134 @@
+namespace GroupBy;
+
+public enum TransferMode { Move, Copy }
+
+/// <summary>옮기기/복사 결과. Error는 사용자에게 그대로 보여 준다.</summary>
+public record TransferResult(string Source, string Dest, bool Ok, string Error);
+
+/// <summary>폴더 그룹의 실제 파일 작업. 덮어쓰지 않고, 실패하면 원본을 그대로 남긴다.</summary>
+public static class FolderOps
+{
+    public const string ErrInUse = "다른 프로그램이 사용 중이에요";
+    public const string ErrDenied = "권한이 없어요";
+    public const string ErrMissing = "원본을 찾을 수 없어요";
+    public const string ErrIntoItself = "폴더를 자기 안으로 옮길 수 없어요";
+
+    /// <summary>테스트에서 다른 드라이브 이동 실패를 흉내 내려고 바꿀 수 있다.</summary>
+    internal static Action<string, string> DirectoryMove = Directory.Move;
+
+    /// <summary>folder 안에서 겹치지 않는 이름. a.mp4 → a (2).mp4 → a (3).mp4</summary>
+    public static string UniqueName(string folder, string fileName)
+    {
+        if (!Exists(Path.Combine(folder, fileName))) return fileName;
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        var ext = Path.GetExtension(fileName);
+        for (int n = 2; ; n++)
+        {
+            var candidate = $"{stem} ({n}){ext}";
+            if (!Exists(Path.Combine(folder, candidate))) return candidate;
+        }
+    }
+
+    public static TransferResult Transfer(string source, string destFolder, TransferMode mode, UndoLog? log)
+    {
+        var r = TransferAs(source, destFolder, Path.GetFileName(source.TrimEnd('\\', '/')), mode);
+        if (r.Ok && mode == TransferMode.Move) log?.Add(new UndoEntry(source, r.Dest, DateTime.Now));
+        return r;
+    }
+
+    /// <summary>바로 아래 항목. 숨김·시스템 제외, 폴더 먼저, 이름순.</summary>
+    public static IReadOnlyList<string> List(string folder)
+    {
+        if (!Directory.Exists(folder)) return Array.Empty<string>();
+        bool Visible(string p) => (File.GetAttributes(p) & (FileAttributes.Hidden | FileAttributes.System)) == 0;
+        var cmp = StringComparer.CurrentCultureIgnoreCase;
+        try
+        {
+            var dirs = Directory.GetDirectories(folder).Where(Visible).OrderBy(Path.GetFileName, cmp);
+            var files = Directory.GetFiles(folder).Where(Visible).OrderBy(Path.GetFileName, cmp);
+            return dirs.Concat(files).ToList();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Array.Empty<string>(); }
+    }
+
+    internal static TransferResult TransferAs(string source, string destFolder, string desiredName, TransferMode mode)
+    {
+        bool isDir = Directory.Exists(source);
+        if (!isDir && !File.Exists(source)) return Fail(source, ErrMissing);
+
+        var fullSrc = Path.GetFullPath(source).TrimEnd('\\') + "\\";
+        if (isDir && (Path.GetFullPath(destFolder).TrimEnd('\\') + "\\").StartsWith(fullSrc, StringComparison.OrdinalIgnoreCase))
+            return Fail(source, ErrIntoItself);
+
+        try
+        {
+            Directory.CreateDirectory(destFolder);
+            var dest = Path.Combine(destFolder, UniqueName(destFolder, desiredName));
+
+            var locked = AllFiles(source, isDir).FirstOrDefault(IsLocked);
+            if (locked != null) return Fail(source, ErrInUse);
+
+            if (isDir) MoveOrCopyDirectory(source, dest, mode);
+            else MoveOrCopyFile(source, dest, mode);
+            return new TransferResult(source, dest, true, "");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            return Fail(source, Message(e));
+        }
+    }
+
+    static void MoveOrCopyFile(string source, string dest, TransferMode mode)
+    {
+        if (mode == TransferMode.Copy) { File.Copy(source, dest); return; }
+        File.Move(source, dest); // 드라이브가 달라도 .NET이 복사 후 삭제한다
+    }
+
+    static void MoveOrCopyDirectory(string source, string dest, TransferMode mode)
+    {
+        if (mode == TransferMode.Move)
+        {
+            try { DirectoryMove(source, dest); return; }
+            catch (IOException) when (!Directory.Exists(dest)) { /* 다른 드라이브 등: 복사 후 삭제 */ }
+        }
+
+        try { CopyDirectory(source, dest); }
+        catch
+        {
+            try { Directory.Delete(dest, true); } catch (IOException) { }
+            throw;
+        }
+        if (mode == TransferMode.Move) Directory.Delete(source, true);
+    }
+
+    static void CopyDirectory(string source, string dest)
+    {
+        Directory.CreateDirectory(dest);
+        foreach (var f in Directory.GetFiles(source)) File.Copy(f, Path.Combine(dest, Path.GetFileName(f)));
+        foreach (var d in Directory.GetDirectories(source)) CopyDirectory(d, Path.Combine(dest, Path.GetFileName(d)));
+    }
+
+    static IEnumerable<string> AllFiles(string source, bool isDir) =>
+        isDir ? Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories) : new[] { source };
+
+    static bool IsLocked(string file)
+    {
+        try { using var _ = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None); return false; }
+        catch (IOException e) when (IsSharing(e)) { return true; }
+        catch (UnauthorizedAccessException) { return false; } // 권한 문제는 실제 작업에서 알려 준다
+    }
+
+    static bool IsSharing(IOException e) => (e.HResult & 0xFFFF) is 32 or 33; // ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION
+
+    static string Message(Exception e) => e switch
+    {
+        FileNotFoundException or DirectoryNotFoundException => ErrMissing,
+        UnauthorizedAccessException => ErrDenied,
+        IOException io when IsSharing(io) => ErrInUse,
+        _ => e.Message,
+    };
+
+    static TransferResult Fail(string source, string error) => new(source, "", false, error);
+
+    static bool Exists(string p) => File.Exists(p) || Directory.Exists(p);
+}
