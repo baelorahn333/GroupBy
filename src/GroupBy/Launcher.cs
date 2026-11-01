@@ -1,0 +1,155 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+
+namespace GroupBy;
+
+/// <summary>항목 열기(이미 열린 창이면 그 창으로), 위치 열기, 끌어온 데이터를 항목으로 (ImS에서 가져옴).</summary>
+static class Launcher
+{
+    static readonly Dictionary<string, string> ExeCache = new();
+
+    /// <summary>원본이 있는지 (사이트는 항상 있음)</summary>
+    public static bool Exists(Item it) => it.Kind switch
+    {
+        "url" => true,
+        "folder" => Directory.Exists(it.Target),
+        _ => File.Exists(it.Target),
+    };
+
+    public static void Launch(Item it)
+    {
+        try
+        {
+            if (it.Kind == "folder")
+            {
+                Process.Start(new ProcessStartInfo("explorer.exe", "\"" + it.Target + "\"") { UseShellExecute = true });
+                return;
+            }
+            if (FocusRunning(it)) return;
+            var psi = new ProcessStartInfo(it.Target) { UseShellExecute = true };
+            if (it.Kind != "url")
+            {
+                var dir = Path.GetDirectoryName(it.Target);
+                if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) psi.WorkingDirectory = dir;
+            }
+            Process.Start(psi);
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { /* 사용자가 취소 */ }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
+        {
+            Dlg.Info("열 수 없어요.\n" + ex.Message);
+        }
+    }
+
+    public static void OpenLocation(Item it)
+    {
+        if (it.Kind == "url") return;
+        if (!Exists(it)) { Dlg.Info("원본을 찾을 수 없어요.\n" + it.Target); return; }
+        var args = Directory.Exists(it.Target) ? "\"" + it.Target + "\"" : "/select,\"" + it.Target + "\"";
+        Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
+    }
+
+    /// <summary>이미 열려 있으면 그 창을 앞으로(최소화돼 있으면 되살려서). 열려 있지 않으면 false.</summary>
+    static bool FocusRunning(Item it)
+    {
+        var key = ExeKey(it);
+        if (key == null) return false;
+        uint self = (uint)Environment.ProcessId;
+        var names = new Dictionary<uint, string>();
+        Native.WinInfo pick = null;
+        foreach (var w in Native.TopWindows())
+        {
+            if (w.Pid == self) continue;
+            if (!names.TryGetValue(w.Pid, out var n))
+            {
+                try { n = Process.GetProcessById((int)w.Pid).ProcessName.ToLowerInvariant(); }
+                catch (ArgumentException) { n = ""; }
+                names[w.Pid] = n;
+            }
+            if (n != key) continue;
+            if (pick == null || (w.Min && !pick.Min)) pick = w;
+        }
+        if (pick == null) return false;
+        Native.BringToFront(pick.H);
+        return true;
+    }
+
+    /// <summary>바로가기가 가리키는 프로그램 이름 (소문자, .exe 제외). 없으면 null.</summary>
+    static string ExeKey(Item it)
+    {
+        if (it.Kind != "app" || string.IsNullOrEmpty(it.Target)) return null;
+        if (ExeCache.TryGetValue(it.Target, out var v)) return v;
+        string r = null;
+        try
+        {
+            string p = it.Target;
+            if (p.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase))
+            {
+                dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+                p = (string)sh.CreateShortcut(p).TargetPath;
+            }
+            if (!string.IsNullOrEmpty(p) && p.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+                r = Path.GetFileNameWithoutExtension(p).ToLowerInvariant();
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException) { }
+        ExeCache[it.Target] = r;
+        return r;
+    }
+
+    public static Item FromPath(string p)
+    {
+        if (Directory.Exists(p))
+        {
+            var n = Path.GetFileName(p.TrimEnd('\\', '/'));
+            return new Item { Kind = "folder", Target = p, Name = string.IsNullOrEmpty(n) ? p : n };
+        }
+        var ext = Path.GetExtension(p).ToLowerInvariant();
+        bool app = ext is ".exe" or ".lnk" or ".bat" or ".cmd" or ".msi";
+        return new Item { Kind = app ? "app" : "file", Target = p, Name = app ? Path.GetFileNameWithoutExtension(p) : Path.GetFileName(p) };
+    }
+
+    public static Item FromUrl(string url, string name = null)
+    {
+        if (!SiteIcon.TryNormalizeUrl(url, out var u)) return null;
+        var host = u.Host.StartsWith("www.") ? u.Host[4..] : u.Host;
+        return new Item { Kind = "url", Target = u.ToString(), Name = string.IsNullOrWhiteSpace(name) ? host : name };
+    }
+
+    /// <summary>끌어온 데이터(파일, 바로가기, 브라우저 주소)를 항목 목록으로.</summary>
+    public static List<Item> FromDrop(IDataObject data)
+    {
+        var res = new List<Item>();
+        if (data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] files)
+        {
+            foreach (var f in files)
+            {
+                if (f.EndsWith(".url", StringComparison.OrdinalIgnoreCase) && ReadUrlFile(f) is { } u && FromUrl(u, Path.GetFileNameWithoutExtension(f)) is { } site)
+                    res.Add(site);
+                else
+                    res.Add(FromPath(f));
+            }
+            return res;
+        }
+        string url = null;
+        if (data.GetDataPresent("UniformResourceLocatorW") && data.GetData("UniformResourceLocatorW") is MemoryStream ms)
+            url = System.Text.Encoding.Unicode.GetString(ms.ToArray()).TrimEnd('\0').Trim();
+        if (url == null && data.GetDataPresent(DataFormats.UnicodeText))
+            url = ((string)data.GetData(DataFormats.UnicodeText))?.Trim().Split('\r', '\n')[0];
+        if (url != null && (url.StartsWith("http://") || url.StartsWith("https://")) && FromUrl(url) is { } item)
+            res.Add(item);
+        return res;
+    }
+
+    static string ReadUrlFile(string f)
+    {
+        try
+        {
+            foreach (var line in File.ReadAllLines(f))
+                if (line.StartsWith("URL=", StringComparison.OrdinalIgnoreCase)) return line[4..].Trim();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        return null;
+    }
+}

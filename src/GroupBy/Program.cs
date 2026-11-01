@@ -30,6 +30,8 @@ static class Program
         AppDomain.CurrentDomain.UnhandledException += (s, e) => App.Log(e.ExceptionObject?.ToString() ?? "unknown");
         app.Startup += (s, e) =>
         {
+            App.TogglePanel += GroupPanel.Toggle;
+            App.Closing += GroupPanel.CloseCurrent;
             try { App.Start(background); }
             catch (Exception ex)
             {
@@ -45,6 +47,7 @@ static class Program
     static void SendToggle()
     {
         var (x, y) = Native.CursorPos();
+        Native.AllowAnyForeground(); // 사용자가 누른 실행이니, 패널이 앞으로 나올 수 있게 허락
         for (int attempt = 0; attempt < 3; attempt++)
         {
             try
