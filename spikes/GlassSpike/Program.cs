@@ -12,14 +12,14 @@ const uint Tint = 0xA0BDDB; // RGB
 
 switch (args.FirstOrDefault())
 {
-    case "taskbar": Taskbar(args.Length > 1 ? double.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture) : 0.1, args.Length > 2 ? int.Parse(args[2]) : 0); break;
+    case "taskbar": Taskbar(args.Length > 1 ? double.Parse(args[1], System.Globalization.CultureInfo.InvariantCulture) : 0.1, args.Length > 2 ? int.Parse(args[2]) : 0, args.Length > 3 ? int.Parse(args[3]) : 4); break;
     case "explorer": Explorer(); break;
     case "pipe-bench": PipeBench(args.Length > 1 ? int.Parse(args[1]) : 10); break;
     case "pipe-client": PipeClient(); break;
     default: Console.WriteLine("usage: taskbar [alpha] | explorer | pipe-bench [n]"); break;
 }
 
-static void Taskbar(double alpha, int seconds)
+static void Taskbar(double alpha, int seconds, int state)
 {
     uint abgr = ((uint)Math.Round(alpha * 255) << 24) | ((Tint & 0xFF) << 16) | (Tint & 0xFF00) | ((Tint >> 16) & 0xFF);
     var applied = new HashSet<IntPtr>();
@@ -29,7 +29,7 @@ static void Taskbar(double alpha, int seconds)
     {
         foreach (var h in Win.TaskbarWindows())
         {
-            Win.SetAccent(h, 4, abgr);
+            Win.SetAccent(h, state, abgr);
             applied.Add(h);
         }
         reapplies++;
@@ -55,7 +55,7 @@ static void Taskbar(double alpha, int seconds)
         {
             lastTick = Environment.TickCount64;
             if (Win.TaskbarWindows().Any(h => !applied.Contains(h))) ApplyAll("new taskbar");
-            else foreach (var h in applied) Win.SetAccent(h, 4, abgr);
+            else foreach (var h in applied) Win.SetAccent(h, state, abgr);
         }
         Thread.Sleep(10);
     }
