@@ -98,6 +98,31 @@ static class Launcher
         return r;
     }
 
+    static readonly string[] SpecialFolders = new[]
+    {
+        Environment.SpecialFolder.UserProfile, Environment.SpecialFolder.Desktop, Environment.SpecialFolder.MyDocuments,
+        Environment.SpecialFolder.MyPictures, Environment.SpecialFolder.MyMusic, Environment.SpecialFolder.MyVideos,
+        Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.LocalApplicationData,
+    }.Select(Environment.GetFolderPath).Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")).ToArray();
+
+    /// <summary>바탕화면·문서처럼 지우면 안 되는 폴더인가</summary>
+    public static bool IsProtectedFolder(string path) => FolderOps.IsProtectedFolder(path, SpecialFolders);
+
+    /// <summary>파일이나 폴더를 휴지통으로 보낸다 (영구 삭제하지 않음). 실패하면 이유를, 성공하면 null을 돌려준다.</summary>
+    public static string Recycle(string path)
+    {
+        try
+        {
+            if (Directory.Exists(path))
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+            else
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+            return null;
+        }
+        catch (OperationCanceledException) { return "취소했어요"; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return e.Message; }
+    }
+
     /// <summary>바로가기(.lnk)를 만든다. 실패하면 false.</summary>
     public static bool CreateShortcut(string lnkPath, string target, string args = null, string icon = null)
     {

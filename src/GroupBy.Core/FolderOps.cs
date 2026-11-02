@@ -62,6 +62,24 @@ public static class FolderOps
         return Path.Combine(parent, UniqueName(parent, Exporter.SafeName(groupName)));
     }
 
+    /// <summary>
+    /// 지우면 안 되는 폴더인가: 드라이브 전체, 시스템 폴더와 그 안쪽,
+    /// specials(바탕화면·문서 등) 자체와 그것을 품은 폴더. specials의 안쪽 폴더는 평범한 폴더다.
+    /// </summary>
+    public static bool IsProtectedFolder(string path, IEnumerable<string> specials)
+    {
+        var p = Path.GetFullPath(path).TrimEnd('\\') + "\\";
+        var root = Path.GetPathRoot(p) ?? "";
+        if (p.Equals(root, StringComparison.OrdinalIgnoreCase)) return true;
+
+        foreach (var sys in new[] { "Windows", "Program Files", "Program Files (x86)", "ProgramData" })
+            if (p.StartsWith(root + sys + "\\", StringComparison.OrdinalIgnoreCase)) return true;
+
+        return specials.Where(s => !string.IsNullOrEmpty(s))
+            .Select(s => Path.GetFullPath(s).TrimEnd('\\') + "\\")
+            .Any(s => s.StartsWith(p, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>경로의 마지막 세 조각: OneDrive › 바탕 화면 › 영화</summary>
     public static string Trail(string path)
     {

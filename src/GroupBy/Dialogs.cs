@@ -60,6 +60,24 @@ static class Dlg
         return result;
     }
 
+    /// <summary>여러 버튼 중 하나를 고른다. 고른 번호를, 닫으면 -1을 돌려준다. 맨 끝 버튼이 강조된다.</summary>
+    public static int Choose(string title, string message, params string[] options)
+    {
+        int result = -1;
+        var w = Make(title, 400, out var body);
+        body.Children.Add(Message(message));
+        var btns = new Border[options.Length];
+        for (int i = 0; i < options.Length; i++)
+        {
+            int n = i;
+            btns[i] = Ui.Pill(options[i], i == options.Length - 1, () => { result = n; w.Close(); });
+        }
+        body.Children.Add(Buttons(btns));
+        w.Loaded += (s, e) => w.Activate();
+        w.ShowDialog();
+        return result;
+    }
+
     public static void Info(string message, string title = "GroupBy")
     {
         var w = Make(title, 380, out var body);

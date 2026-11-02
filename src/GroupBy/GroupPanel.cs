@@ -393,7 +393,12 @@ partial class GroupPanel : ThemedWindow
             Mi.Of("열기", () => Open(g, it)),
             Mi.Of("파일 위치 열기", () => Launcher.OpenLocation(it), enabled: it.Kind != "url"),
         };
-        if (g.IsFolder) return menu;
+        if (g.IsFolder)
+        {
+            menu.Add(Mi.Line());
+            menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: "휴지통으로 보내요"));
+            return menu;
+        }
 
         menu.Add(Mi.Of("이름 바꾸기", () =>
         {
@@ -419,7 +424,32 @@ partial class GroupPanel : ThemedWindow
             App.Save();
             ShowGroup(g);
         }, note: "원본 파일은 그대로 있어요"));
+        // 목록 그룹에서는 파일·폴더만 지울 수 있다 (프로그램 본체는 지우지 않는다)
+        if (it.Kind is "file" or "folder" && Launcher.Exists(it))
+            menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: "원본을 휴지통으로 보내요"));
         return menu;
+    }
+
+    /// <summary>항목의 원본을 휴지통으로 보낸다. 항상 먼저 묻는다.</summary>
+    void DeleteFile(Group g, Item it)
+    {
+        bool isDir = Directory.Exists(it.Target);
+        if (isDir && Launcher.IsProtectedFolder(it.Target))
+        {
+            Dlg.Info($"'{it.Name}'은(는) 바탕화면·문서 같은 중요한 폴더라서 지울 수 없어요.");
+            return;
+        }
+        var what = isDir ? "폴더와 그 안의 파일을 모두" : "파일을";
+        if (!Dlg.Confirm("파일 삭제", $"'{it.Name}' {what} 휴지통으로 보낼까요?\n\n진짜 파일이 지워져요. 휴지통에서 되살릴 수 있어요.", "삭제")) return;
+
+        var error = Launcher.Recycle(it.Target);
+        if (error != null) { Dlg.Info($"삭제하지 못했어요. 파일은 그대로 있어요.\n{error}"); return; }
+        if (!g.IsFolder)
+        {
+            g.Items.Remove(it);
+            App.Save();
+        }
+        ShowGroup(g);
     }
 
     List<Mi> GroupMenu(Group g) => new()
@@ -427,14 +457,46 @@ partial class GroupPanel : ThemedWindow
         Mi.Of("열기", () => ShowGroup(g)),
         Mi.Of("이름 바꾸기", () => Rename(g)),
         Mi.Line(),
-        Mi.Of("그룹 지우기", () =>
-        {
-            if (!Dlg.Confirm("그룹 지우기", $"'{g.Name}' 그룹을 지울까요?\n원본 파일은 지워지지 않아요.", "지우기")) return;
-            Cfg.Groups.Remove(g);
-            App.Save();
-            ShowHome();
-        }, note: "원본 파일은 지워지지 않아요"),
+        Mi.Of("그룹 삭제", () => { if (g.IsFolder) DeleteFolderGroup(g); else DeleteListGroup(g); },
+            note: g.IsFolder ? "진짜 폴더와 연결된 그룹이에요" : "원본 파일은 지워지지 않아요"),
     };
+
+    void DeleteListGroup(Group g)
+    {
+        if (!Dlg.Confirm("그룹 삭제", $"'{g.Name}' 그룹을 삭제할까요?\n원본 파일은 지워지지 않아요.", "삭제")) return;
+        RemoveGroup(g);
+    }
+
+    /// <summary>폴더 그룹 삭제: 진짜 파일이 걸린 일이라 경고하고, 연결만 끊을지 폴더까지 지울지 고르게 한다.</summary>
+    void DeleteFolderGroup(Group g)
+    {
+        var count = FolderOps.List(g.FolderPath).Count;
+        var warning = $"⚠ 이 그룹은 진짜 폴더와 연결돼 있어요.\n{g.FolderPath}\n항목 {count}개\n\n"
+                    + "• 연결만 끊기: 그룹만 없어지고 폴더와 파일은 그대로 있어요.\n"
+                    + "• 폴더까지 삭제: 폴더와 그 안의 파일을 모두 휴지통으로 보내요.";
+        bool canDelete = Directory.Exists(g.FolderPath) && !Launcher.IsProtectedFolder(g.FolderPath);
+        if (!canDelete && Directory.Exists(g.FolderPath))
+            warning += "\n\n이 폴더는 바탕화면·문서 같은 중요한 폴더라서 지울 수 없어요.";
+
+        var options = canDelete ? new[] { "취소", "폴더까지 삭제", "연결만 끊기" } : new[] { "취소", "연결만 끊기" };
+        var pick = Dlg.Choose("폴더 그룹 삭제", warning, options);
+        if (pick <= 0) return;
+
+        if (canDelete && pick == 1)
+        {
+            if (!Dlg.Confirm("정말 삭제할까요?", $"'{g.Name}' 폴더의 항목 {count}개를 모두 휴지통으로 보내요.", "폴더까지 삭제")) return;
+            var error = Launcher.Recycle(g.FolderPath);
+            if (error != null) { Dlg.Info($"삭제하지 못했어요. 그룹과 파일은 그대로 있어요.\n{error}"); return; }
+        }
+        RemoveGroup(g);
+    }
+
+    void RemoveGroup(Group g)
+    {
+        Cfg.Groups.Remove(g);
+        App.Save();
+        ShowHome();
+    }
 
     // ───────── 끌어다 놓기 ─────────
     void OnDragOver(object sender, DragEventArgs e)

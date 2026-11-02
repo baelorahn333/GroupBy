@@ -48,3 +48,23 @@ public class FolderDropTests : IDisposable
     public void Trail_ShowsLastThreeParts(string path, string expected) =>
         Assert.Equal(expected, FolderOps.Trail(path));
 }
+
+public class ProtectedFolderTests
+{
+    static readonly string[] Specials = { @"C:\Users\나", @"C:\Users\나\OneDrive\바탕 화면", @"C:\Users\나\Documents", @"C:\Windows" };
+
+    [Theory]
+    [InlineData(@"C:\", true)]                                  // 드라이브 전체
+    [InlineData(@"D:\", true)]
+    [InlineData(@"C:\Users\나\OneDrive\바탕 화면", true)]        // 바탕화면 자체
+    [InlineData(@"C:\Users\나\OneDrive\바탕 화면\", true)]
+    [InlineData(@"c:\users\나\documents", true)]                 // 대소문자 무관
+    [InlineData(@"C:\Users\나\OneDrive", true)]                  // 바탕화면을 품은 폴더
+    [InlineData(@"C:\Users", true)]
+    [InlineData(@"C:\Windows\System32", true)]                   // 시스템 폴더 안쪽
+    [InlineData(@"C:\Users\나\OneDrive\바탕 화면\영화", false)]   // 평범한 폴더
+    [InlineData(@"C:\Users\나\Documents\GroupBy\영화", false)]
+    [InlineData(@"D:\영화", false)]
+    public void IsProtectedFolder(string path, bool expected) =>
+        Assert.Equal(expected, FolderOps.IsProtectedFolder(path, Specials));
+}
