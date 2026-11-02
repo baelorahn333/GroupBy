@@ -65,7 +65,8 @@ static class Ui
     public const string GlyphBack = "M15 18 L9 12 L15 6";
     public const string GlyphPlus = "M12 5 V19 M5 12 H19";
     public const string GlyphFolder = "M3 6 A2 2 0 0 1 5 4 H9 L11 6 H19 A2 2 0 0 1 21 8 V18 A2 2 0 0 1 19 20 H5 A2 2 0 0 1 3 18 Z";
-    public const string GlyphGear = "M12 9 A3 3 0 1 0 12.01 9 Z M12 2 V5 M12 19 V22 M2 12 H5 M19 12 H22 M4.9 4.9 L7 7 M17 17 L19.1 19.1 M4.9 19.1 L7 17 M17 7 L19.1 4.9";
+    // 사용자가 고른 설정 아이콘 (512 기준으로 그림)
+    public const string GlyphGear = "M213,20 H299 Q317,20 320,38 L325,68 C331,105 365,121 398,108 L425,97 Q443,90 452,105 L481,155 Q491,171 477,184 L455,200 C428,222 428,290 455,312 L477,328 Q491,341 481,357 L452,407 Q443,422 425,415 L398,404 C365,391 331,407 325,444 L320,474 Q317,492 299,492 H213 Q195,492 192,474 L187,444 C181,407 147,391 114,404 L87,415 Q69,422 60,407 L31,357 Q21,341 35,328 L57,312 C84,290 84,222 57,200 L35,184 Q21,171 31,155 L60,105 Q69,90 87,97 L114,108 C147,121 181,105 187,68 L192,38 Q195,20 213,20 Z M256,177 A79,79 0 1 0 256.01,177 Z";
 
     /// <summary>아이콘 상자: 옅은 채움 + 1px 테두리</summary>
     public static Border TileBox(double w, double h, double radius, UIElement child = null)
