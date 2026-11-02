@@ -12,8 +12,7 @@ public class StoreTests : IDisposable
     public void Load_MissingFile_ReturnsDefaults()
     {
         var c = Store.Load(P);
-        Assert.Equal(0.35, c.GlassAlpha);
-        Assert.Equal("glass-sky", c.Skin);
+        Assert.Equal("taskbar", c.Skin);
         Assert.Empty(c.Groups);
     }
 
@@ -27,23 +26,6 @@ public class StoreTests : IDisposable
         Assert.Equal("영화", r.Groups[0].Name);
         Assert.Equal("folder", r.Groups[0].Kind);
         Assert.Equal(@"C:\영화", r.Groups[0].FolderPath);
-    }
-
-    [Fact]
-    public void Defaults_AreClearGlass()
-    {
-        var c = Store.Load(P);
-        Assert.False(c.GlassBlur);
-        Assert.Equal(0.35, c.GlassAlpha);
-    }
-
-    [Fact]
-    public void GlassSettings_RoundTrip()
-    {
-        Store.Save(new Config { GlassAlpha = 0.6, GlassBlur = true }, P);
-        var r = Store.Load(P);
-        Assert.Equal(0.6, r.GlassAlpha);
-        Assert.True(r.GlassBlur);
     }
 
     [Fact]
@@ -73,6 +55,5 @@ public class StoreTests : IDisposable
         Assert.Equal("list", c.Groups[0].Kind);
         Assert.Equal("list", c.Groups[1].Kind);
         Assert.NotNull(c.Groups[0].Items);
-        Assert.Equal(0.35, c.GlassAlpha);
     }
 }

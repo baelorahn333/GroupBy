@@ -21,15 +21,15 @@ class Mi
     public static Mi Group(string text, List<Mi> sub) => new() { Text = text, Sub = sub };
 }
 
-/// <summary>유리 오른쪽 클릭 메뉴 (ImS에서 가져옴).</summary>
-class GlassMenu : GlassWindow
+/// <summary>오른쪽 클릭 메뉴 (ImS에서 가져옴).</summary>
+class PopupMenu : ThemedWindow
 {
     readonly List<Mi> _items;
-    readonly GlassMenu _parent;
-    GlassMenu _child;
+    readonly PopupMenu _parent;
+    PopupMenu _child;
     readonly double _x, _y;
 
-    GlassMenu(List<Mi> items, double x, double y, GlassMenu parent)
+    PopupMenu(List<Mi> items, double x, double y, PopupMenu parent)
     {
         _items = items; _x = x; _y = y; _parent = parent;
         SizeToContent = SizeToContent.WidthAndHeight;
@@ -44,7 +44,7 @@ class GlassMenu : GlassWindow
     /// <summary>화면 위치(DIP)에 메뉴를 띄운다.</summary>
     public static void ShowAt(Point dip, List<Mi> items)
     {
-        var m = new GlassMenu(items, dip.X, dip.Y, null);
+        var m = new PopupMenu(items, dip.X, dip.Y, null);
         m.Show();
         m.Activate();
     }
@@ -94,7 +94,7 @@ class GlassMenu : GlassWindow
         {
             _child?.CloseTree();
             var p = row.PointToScreen(new Point(row.ActualWidth, 0));
-            _child = new GlassMenu(mi.Sub, p.X * Native.PixelToDip - 4, p.Y * Native.PixelToDip - 6, this);
+            _child = new PopupMenu(mi.Sub, p.X * Native.PixelToDip - 4, p.Y * Native.PixelToDip - 6, this);
             _child.Show();
             _child.Activate();
             return;
@@ -103,7 +103,7 @@ class GlassMenu : GlassWindow
         if (mi.Act != null) Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.Background, mi.Act);
     }
 
-    GlassMenu Root { get { var r = this; while (r._parent != null) r = r._parent; return r; } }
+    PopupMenu Root { get { var r = this; while (r._parent != null) r = r._parent; return r; } }
 
     void CloseTree()
     {

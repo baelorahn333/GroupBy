@@ -68,3 +68,35 @@ public class SkinTests : IDisposable
         Assert.Equal(Skins.Default, Skins.Resolve("none", p));
     }
 }
+
+public class TaskbarSkinTests
+{
+    [Fact]
+    public void Dark_MatchesDarkTaskbar()
+    {
+        var s = Skins.ForTaskbar(lightTheme: false, accentRgb: null);
+        Assert.Equal("#212121", s.Tint);
+        Assert.Equal(1, s.Alpha);
+        Assert.False(s.Blur);
+        Assert.True(Skins.IsDark(s.Tint));
+        Assert.False(Skins.IsDark(s.Text));
+    }
+
+    [Fact]
+    public void Light_MatchesLightTaskbar_WithDarkText()
+    {
+        var s = Skins.ForTaskbar(lightTheme: true, accentRgb: null);
+        Assert.Equal("#F3F3F3", s.Tint);
+        Assert.True(Skins.IsDark(s.Text));
+    }
+
+    [Theory]
+    [InlineData(0x0F4C81u, "#0F4C81", false)] // 어두운 강조색 → 밝은 글자
+    [InlineData(0xFFD966u, "#FFD966", true)]  // 밝은 강조색 → 어두운 글자
+    public void Accent_UsesAccentColor_WithReadableText(uint rgb, string tint, bool darkText)
+    {
+        var s = Skins.ForTaskbar(lightTheme: false, accentRgb: rgb);
+        Assert.Equal(tint, s.Tint);
+        Assert.Equal(darkText, Skins.IsDark(s.Text));
+    }
+}

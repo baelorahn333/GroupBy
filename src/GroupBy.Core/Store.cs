@@ -48,7 +48,6 @@ public static class Store
             if (g.Kind != "list" && g.Kind != "folder") g.Kind = "list";
             if (g.Kind == "folder" && string.IsNullOrWhiteSpace(g.FolderPath)) g.Kind = "list";
         }
-        if (double.IsNaN(c.GlassAlpha) || c.GlassAlpha < 0 || c.GlassAlpha > 1) c.GlassAlpha = defaults.GlassAlpha;
         if (string.IsNullOrWhiteSpace(c.Skin)) c.Skin = defaults.Skin;
         return c;
     }

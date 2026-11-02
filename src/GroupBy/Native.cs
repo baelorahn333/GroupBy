@@ -12,7 +12,6 @@ static class Native
 
     [StructLayout(LayoutKind.Sequential)] struct POINT { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
-    [StructLayout(LayoutKind.Sequential)] struct MARGINS { public int L, R, T, B; }
 
     [StructLayout(LayoutKind.Sequential)]
     struct APPBARDATA { public int cbSize; public IntPtr hWnd; public uint uCallbackMessage; public uint uEdge; public RECT rc; public IntPtr lParam; }
@@ -38,7 +37,6 @@ static class Native
     [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA data);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, ref int v, int size);
-    [DllImport("dwmapi.dll")] static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref MARGINS m);
 
     /// <summary>마우스 위치 (화면 픽셀)</summary>
     public static (int X, int Y) CursorPos() => GetCursorPos(out var p) ? (p.X, p.Y) : (0, 0);
@@ -61,28 +59,11 @@ static class Native
         return SHAppBarMessage(5 /*ABM_GETTASKBARPOS*/, ref d) != IntPtr.Zero ? d.rc : null;
     }
 
-    [StructLayout(LayoutKind.Sequential)] struct AccentPolicy { public int State, Flags; public uint Color; public int Anim; }
-    [StructLayout(LayoutKind.Sequential)] struct CompData { public int Attr; public IntPtr Data; public int Size; }
-    [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr h, ref CompData d);
-
-    /// <summary>
-    /// 우리 창 뒤를 흐리게 하고 그 위에 우리가 고른 색(argb)을 깐다. 모서리는 윈도우가 둥글게 깎는다.
-    /// (윈도우 기본 아크릴은 회색이 진해서 쓰지 않는다)
-    /// </summary>
-    public static bool ApplyGlass(IntPtr h, uint argb, bool blur)
+    /// <summary>윈도우 11 둥근 모서리</summary>
+    public static void RoundCorners(IntPtr h)
     {
         int round = 2;
         DwmSetWindowAttribute(h, 33, ref round, 4); // DWMWA_WINDOW_CORNER_PREFERENCE = ROUND
-        uint abgr = (argb & 0xFF000000) | ((argb & 0xFF) << 16) | (argb & 0xFF00) | ((argb >> 16) & 0xFF);
-        var p = new AccentPolicy { State = blur ? 4 /*ACRYLICBLURBEHIND*/ : 2 /*TRANSPARENTGRADIENT: 흐림 없이 색만*/, Flags = 2, Color = abgr };
-        var mem = Marshal.AllocHGlobal(Marshal.SizeOf(p));
-        try
-        {
-            Marshal.StructureToPtr(p, mem, false);
-            var d = new CompData { Attr = 19 /*WCA_ACCENT_POLICY*/, Data = mem, Size = Marshal.SizeOf(p) };
-            return SetWindowCompositionAttribute(h, ref d) != 0;
-        }
-        finally { Marshal.FreeHGlobal(mem); }
     }
 
     public class WinInfo { public IntPtr H; public uint Pid; public bool Min; }

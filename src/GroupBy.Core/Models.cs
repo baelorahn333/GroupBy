@@ -28,11 +28,8 @@ public class Group
 public class Config
 {
     public int Version { get; set; } = 1;
-    public string Skin { get; set; } = "glass-sky";
-    /// <summary>유리 색 농도 (0 = 완전히 맑음, 1 = 불투명)</summary>
-    public double GlassAlpha { get; set; } = 0.35;
-    /// <summary>뒤를 흐리게 할지 (윈도우 흐림은 세기를 조절할 수 없어 켜고 끄기만 된다)</summary>
-    public bool GlassBlur { get; set; }
+    /// <summary>"taskbar"면 윈도우 작업표시줄 색을 따른다. 그 밖에는 skins 폴더의 스킨 이름.</summary>
+    public string Skin { get; set; } = Skins.TaskbarId;
     public bool Autostart { get; set; } = true;
     public bool ImsImportDone { get; set; }
     public List<Group> Groups { get; set; } = new();

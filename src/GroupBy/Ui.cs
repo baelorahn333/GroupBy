@@ -24,24 +24,19 @@ static class Ui
     /// <summary>열려 있는 창 수 (메뉴·대화상자). 0이 아니면 패널이 닫히지 않는다.</summary>
     public static int Busy;
 
-    /// <summary>뒤를 흐리게 할지</summary>
-    public static bool Blur { get; private set; }
+    static Ui() => Apply(Skins.ForTaskbar(false, null));
 
-    static Ui() => Apply(Skins.Default, Skins.Default.Alpha, Skins.Default.Blur);
-
-    public static void Apply(Skin s, double alpha, bool blur)
+    public static void Apply(Skin s)
     {
         S = s;
-        Blur = blur;
-        var tint = C(s.Tint);
-        tint.A = (byte)Math.Round(Math.Clamp(alpha, 0, 1) * 255);
-        Tint = Frozen(new SolidColorBrush(tint));
+        Tint = Frozen(new SolidColorBrush(C(s.Tint)));
         Border = Frozen(new SolidColorBrush(C(s.Border)));
         Highlight = Frozen(new SolidColorBrush(C(s.Highlight)));
         Text = Frozen(new SolidColorBrush(C(s.Text)));
         SubText = Frozen(new SolidColorBrush(C(s.SubText)));
-        Faint = Frozen(new SolidColorBrush(Color.FromArgb(0x1A, 0xFF, 0xFF, 0xFF)));
-        Hover = Frozen(new SolidColorBrush(Color.FromArgb(0x1F, 0xFF, 0xFF, 0xFF)));
+        byte shade = Skins.IsDark(s.Tint) ? (byte)0xFF : (byte)0x00;
+        Faint = Frozen(new SolidColorBrush(Color.FromArgb(0x1A, shade, shade, shade)));
+        Hover = Frozen(new SolidColorBrush(Color.FromArgb(0x1F, shade, shade, shade)));
     }
 
     public static Color C(string hex)
@@ -72,8 +67,8 @@ static class Ui
     public const string GlyphFolder = "M3 6 A2 2 0 0 1 5 4 H9 L11 6 H19 A2 2 0 0 1 21 8 V18 A2 2 0 0 1 19 20 H5 A2 2 0 0 1 3 18 Z";
     public const string GlyphGear = "M12 9 A3 3 0 1 0 12.01 9 Z M12 2 V5 M12 19 V22 M2 12 H5 M19 12 H22 M4.9 4.9 L7 7 M17 17 L19.1 19.1 M4.9 19.1 L7 17 M17 7 L19.1 4.9";
 
-    /// <summary>유리 상자: 옅은 흰 채움 + 1px 테두리 + 위쪽 빛 반사</summary>
-    public static Border GlassBox(double w, double h, double radius, UIElement child = null)
+    /// <summary>아이콘 상자: 옅은 채움 + 1px 테두리</summary>
+    public static Border TileBox(double w, double h, double radius, UIElement child = null)
     {
         var inner = new Border
         {
@@ -104,50 +99,18 @@ static class Ui
         return b;
     }
 
-    /// <summary>둥근 글자 버튼. primary면 흰 바탕에 검은 글자.</summary>
+    /// <summary>둥근 글자 버튼. primary면 글자색 바탕.</summary>
     public static Border Pill(string text, bool primary, Action click)
     {
         var b = new Border
         {
             MinWidth = 88, Height = 44, Padding = new Thickness(18, 0, 18, 0), CornerRadius = new CornerRadius(10),
             Background = primary ? Text : Faint, Cursor = Cursors.Hand,
-            Child = Label(text, 14, primary ? new SolidColorBrush(Color.FromRgb(8, 8, 8)) : Text, primary ? FontWeights.SemiBold : FontWeights.Normal),
+            Child = Label(text, 14, primary ? Tint : Text, primary ? FontWeights.SemiBold : FontWeights.Normal),
         };
         ((TextBlock)b.Child).HorizontalAlignment = HorizontalAlignment.Center;
         b.MouseLeftButtonUp += (s, e) => { e.Handled = true; click?.Invoke(); };
         return b;
-    }
-
-    /// <summary>끌어서 0~1 값을 고르는 얇은 막대. changed는 움직이는 동안, released는 놓을 때 불린다.</summary>
-    public static FrameworkElement Slider(double value, Action<double> changed, Action released)
-    {
-        const double thumb = 18;
-        var track = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Border, VerticalAlignment = VerticalAlignment.Center };
-        var fill = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Text, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-        var knob = new Border { Width = thumb, Height = thumb, CornerRadius = new CornerRadius(thumb / 2), Background = Text, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
-        var host = new Grid { Height = 44, Background = Brushes.Transparent, Cursor = Cursors.Hand };
-        host.Children.Add(track);
-        host.Children.Add(fill);
-        host.Children.Add(knob);
-
-        void Draw()
-        {
-            double x = value * Math.Max(0, host.ActualWidth - thumb);
-            knob.Margin = new Thickness(x, 0, 0, 0);
-            fill.Width = x + thumb / 2;
-        }
-        void Pick(MouseEventArgs e)
-        {
-            double w = Math.Max(1, host.ActualWidth - thumb);
-            value = Math.Clamp((e.GetPosition(host).X - thumb / 2) / w, 0, 1);
-            Draw();
-            changed(value);
-        }
-        host.SizeChanged += (s, e) => Draw();
-        host.MouseLeftButtonDown += (s, e) => { host.CaptureMouse(); Pick(e); e.Handled = true; };
-        host.MouseMove += (s, e) => { if (host.IsMouseCaptured) Pick(e); };
-        host.MouseLeftButtonUp += (s, e) => { if (host.IsMouseCaptured) { host.ReleaseMouseCapture(); released(); } e.Handled = true; };
-        return host;
     }
 
     public static TextBox Input(string text) => new()

@@ -4,12 +4,12 @@ using System.Windows.Input;
 
 namespace GroupBy;
 
-/// <summary>작은 유리 대화상자 (이름 입력, 확인, 안내). ImS에서 가져옴.</summary>
+/// <summary>작은 대화상자 (이름 입력, 확인, 안내). ImS에서 가져옴.</summary>
 static class Dlg
 {
-    static GlassWindow Make(string title, double width, out StackPanel body)
+    static ThemedWindow Make(string title, double width, out StackPanel body)
     {
-        var w = new GlassWindow { Width = width, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterScreen };
+        var w = new ThemedWindow { Width = width, SizeToContent = SizeToContent.Height, WindowStartupLocation = WindowStartupLocation.CenterScreen };
         body = new StackPanel { Margin = new Thickness(24, 22, 24, 20) };
         var t = Ui.Label(title, 16, Ui.Text, FontWeights.Medium);
         t.Margin = new Thickness(0, 0, 0, 14);

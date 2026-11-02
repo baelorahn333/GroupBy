@@ -34,7 +34,8 @@ static class App
         File.WriteAllText(P.FlagFile, DateTime.Now.ToString("s"));
 
         Cfg = Store.Load(P);
-        Ui.Apply(Skins.Resolve(Cfg.Skin, P), Cfg.GlassAlpha, Cfg.GlassBlur);
+        ApplySkin();
+        SystemEvents.UserPreferenceChanged += (s, e) => { if (e.Category == UserPreferenceCategory.General) ApplySkin(); };
         SetAutostart(Cfg.Autostart);
 
         _msgWindow = new HwndSource(new HwndSourceParameters("GroupBy.Msg") { Width = 0, Height = 0, WindowStyle = 0 });
@@ -51,6 +52,31 @@ static class App
             var (x, y) = Native.CursorPos();
             RaiseToggle(x, y);
         }
+    }
+
+    /// <summary>스킨을 적용한다. "taskbar"면 지금 윈도우 작업표시줄 색을 읽어서 맞춘다.</summary>
+    static void ApplySkin()
+    {
+        GroupPanel.CloseCurrent();
+        Ui.Apply(Cfg.Skin == Skins.TaskbarId ? TaskbarSkin() : Skins.Resolve(Cfg.Skin, P));
+    }
+
+    static Skin TaskbarSkin()
+    {
+        using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        bool light = k?.GetValue("SystemUsesLightTheme") is int l && l != 0;
+        bool accentOnTaskbar = k?.GetValue("ColorPrevalence") is int c && c != 0;
+        uint? accent = null;
+        if (accentOnTaskbar)
+        {
+            using var dwm = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\DWM");
+            if (dwm?.GetValue("AccentColor") is int abgr)
+            {
+                uint v = unchecked((uint)abgr); // 레지스트리는 AABBGGRR 순서
+                accent = ((v & 0xFF) << 16) | (v & 0xFF00) | ((v >> 16) & 0xFF);
+            }
+        }
+        return Skins.ForTaskbar(light, accent);
     }
 
     public static void Stop()
