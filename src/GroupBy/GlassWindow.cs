@@ -40,13 +40,17 @@ class GlassWindow : Window
             Child = new Border { BorderBrush = Ui.Highlight, BorderThickness = new Thickness(0, 1, 0, 0), Child = Shell },
         };
 
+        // 흐림이 없으면 뒤가 그대로 비치므로, 어떤 배경에서도 글자가 보이게 옅은 그림자를 준다
+        if (!Ui.S.Blur)
+            Shell.Effect = new System.Windows.Media.Effects.DropShadowEffect { Color = Colors.Black, BlurRadius = 6, ShadowDepth = 0, Opacity = 0.9 };
+
         SourceInitialized += (s, e) =>
         {
             var src = (HwndSource)PresentationSource.FromVisual(this);
             src.CompositionTarget.BackgroundColor = Colors.Transparent;
             var tint = ((SolidColorBrush)Ui.Tint).Color;
             uint argb = (uint)tint.A << 24 | (uint)tint.R << 16 | (uint)tint.G << 8 | tint.B;
-            if (!Native.ApplyGlass(src.Handle, argb))
+            if (!Native.ApplyGlass(src.Handle, argb, Ui.S.Blur))
                 ((Border)Content).Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x1E, 0x29, 0x3B)); // 아크릴이 없는 윈도우: 어두운 반투명
         };
         if (busy)

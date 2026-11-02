@@ -69,12 +69,12 @@ static class Native
     /// 우리 창 뒤를 흐리게 하고 그 위에 우리가 고른 색(argb)을 깐다. 모서리는 윈도우가 둥글게 깎는다.
     /// (윈도우 기본 아크릴은 회색이 진해서 쓰지 않는다)
     /// </summary>
-    public static bool ApplyGlass(IntPtr h, uint argb)
+    public static bool ApplyGlass(IntPtr h, uint argb, bool blur)
     {
         int round = 2;
         DwmSetWindowAttribute(h, 33, ref round, 4); // DWMWA_WINDOW_CORNER_PREFERENCE = ROUND
         uint abgr = (argb & 0xFF000000) | ((argb & 0xFF) << 16) | (argb & 0xFF00) | ((argb >> 16) & 0xFF);
-        var p = new AccentPolicy { State = 4 /*ACRYLICBLURBEHIND*/, Flags = 2, Color = abgr };
+        var p = new AccentPolicy { State = blur ? 4 /*ACRYLICBLURBEHIND*/ : 2 /*TRANSPARENTGRADIENT: 흐림 없이 색만*/, Flags = 2, Color = abgr };
         var mem = Marshal.AllocHGlobal(Marshal.SizeOf(p));
         try
         {
