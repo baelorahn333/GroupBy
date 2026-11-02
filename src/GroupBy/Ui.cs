@@ -24,11 +24,15 @@ static class Ui
     /// <summary>열려 있는 창 수 (메뉴·대화상자). 0이 아니면 패널이 닫히지 않는다.</summary>
     public static int Busy;
 
-    static Ui() => Apply(Skins.Default, Skins.Default.Alpha);
+    /// <summary>뒤를 흐리게 할지</summary>
+    public static bool Blur { get; private set; }
 
-    public static void Apply(Skin s, double alpha)
+    static Ui() => Apply(Skins.Default, Skins.Default.Alpha, Skins.Default.Blur);
+
+    public static void Apply(Skin s, double alpha, bool blur)
     {
         S = s;
+        Blur = blur;
         var tint = C(s.Tint);
         tint.A = (byte)Math.Round(Math.Clamp(alpha, 0, 1) * 255);
         Tint = Frozen(new SolidColorBrush(tint));
@@ -112,6 +116,38 @@ static class Ui
         ((TextBlock)b.Child).HorizontalAlignment = HorizontalAlignment.Center;
         b.MouseLeftButtonUp += (s, e) => { e.Handled = true; click?.Invoke(); };
         return b;
+    }
+
+    /// <summary>끌어서 0~1 값을 고르는 얇은 막대. changed는 움직이는 동안, released는 놓을 때 불린다.</summary>
+    public static FrameworkElement Slider(double value, Action<double> changed, Action released)
+    {
+        const double thumb = 18;
+        var track = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Border, VerticalAlignment = VerticalAlignment.Center };
+        var fill = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Text, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        var knob = new Border { Width = thumb, Height = thumb, CornerRadius = new CornerRadius(thumb / 2), Background = Text, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        var host = new Grid { Height = 44, Background = Brushes.Transparent, Cursor = Cursors.Hand };
+        host.Children.Add(track);
+        host.Children.Add(fill);
+        host.Children.Add(knob);
+
+        void Draw()
+        {
+            double x = value * Math.Max(0, host.ActualWidth - thumb);
+            knob.Margin = new Thickness(x, 0, 0, 0);
+            fill.Width = x + thumb / 2;
+        }
+        void Pick(MouseEventArgs e)
+        {
+            double w = Math.Max(1, host.ActualWidth - thumb);
+            value = Math.Clamp((e.GetPosition(host).X - thumb / 2) / w, 0, 1);
+            Draw();
+            changed(value);
+        }
+        host.SizeChanged += (s, e) => Draw();
+        host.MouseLeftButtonDown += (s, e) => { host.CaptureMouse(); Pick(e); e.Handled = true; };
+        host.MouseMove += (s, e) => { if (host.IsMouseCaptured) Pick(e); };
+        host.MouseLeftButtonUp += (s, e) => { if (host.IsMouseCaptured) { host.ReleaseMouseCapture(); released(); } e.Handled = true; };
+        return host;
     }
 
     public static TextBox Input(string text) => new()

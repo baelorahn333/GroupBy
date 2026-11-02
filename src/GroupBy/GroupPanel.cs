@@ -21,6 +21,7 @@ class GroupPanel : GlassWindow
     readonly double _anchorX; // 패널 가운데로 삼을 X (DIP)
     readonly StackPanel _root = new();
     Group _open; // null이면 그룹 목록 화면
+    bool _inSettings;
 
     static Config Cfg => App.Cfg;
 
@@ -61,7 +62,7 @@ class GroupPanel : GlassWindow
         }));
         KeyDown += (s, e) =>
         {
-            if (e.Key == Key.Escape) { if (_open != null) ShowHome(); else Close(); }
+            if (e.Key == Key.Escape) { if (_open != null || _inSettings) ShowHome(); else Close(); }
         };
         Closed += (s, e) => { _lastClosedAt = DateTime.Now; if (_current == this) _current = null; };
         DragOver += OnDragOver;
@@ -83,10 +84,11 @@ class GroupPanel : GlassWindow
     public void ShowHome()
     {
         _open = null;
+        _inSettings = false;
         _root.Children.Clear();
 
         var header = new DockPanel { Height = 36, Margin = new Thickness(0, 0, 0, 16) };
-        var gear = Ui.Button(Ui.Glyph(Ui.GlyphGear, 18), 36, 36, 10, () => GlassMenu.ShowAt(MouseDip(), SettingsMenu()), "설정");
+        var gear = Ui.Button(Ui.Glyph(Ui.GlyphGear, 18), 36, 36, 10, ShowSettings, "설정");
         DockPanel.SetDock(gear, Dock.Right);
         header.Children.Add(gear);
         header.Children.Add(Ui.Label("Group by", 16, Ui.Text, FontWeights.Medium));
@@ -155,6 +157,7 @@ class GroupPanel : GlassWindow
     public void ShowGroup(Group g)
     {
         _open = g;
+        _inSettings = false;
         _root.Children.Clear();
 
         var header = new DockPanel { Height = 36, Margin = new Thickness(0, 0, 0, 12) };
@@ -272,6 +275,69 @@ class GroupPanel : GlassWindow
         if (_open == g) ShowGroup(g); else ShowHome();
     }
 
+    // ───────── 설정 화면 ─────────
+    void ShowSettings()
+    {
+        _open = null;
+        _inSettings = true;
+        _root.Children.Clear();
+
+        var header = new DockPanel { Height = 36, Margin = new Thickness(0, 0, 0, 16) };
+        header.Children.Add(Ui.Button(Ui.Glyph(Ui.GlyphBack, 18, 2), 36, 36, 10, ShowHome, "그룹 목록으로"));
+        var title = Ui.Label("설정", 16, Ui.Text, FontWeights.Medium);
+        title.Margin = new Thickness(8, 0, 0, 0);
+        header.Children.Add(title);
+        _root.Children.Add(header);
+
+        // 왼쪽 = 진하게, 오른쪽 = 투명하게. 색 농도 0.02~0.9 범위를 쓴다.
+        const double minAlpha = 0.02, maxAlpha = 0.9;
+        var label = new DockPanel();
+        var percent = Ui.Label("", 13, Ui.SubText);
+        DockPanel.SetDock(percent, Dock.Right);
+        label.Children.Add(percent);
+        label.Children.Add(Ui.Label("투명도", 13, Ui.Text));
+        void ShowPercent() => percent.Text = $"{Math.Round((1 - Cfg.GlassAlpha) * 100)}%";
+        ShowPercent();
+        _root.Children.Add(label);
+
+        double start = (maxAlpha - Cfg.GlassAlpha) / (maxAlpha - minAlpha);
+        _root.Children.Add(Ui.Slider(Math.Clamp(start, 0, 1), v =>
+        {
+            Cfg.GlassAlpha = Math.Round(maxAlpha - v * (maxAlpha - minAlpha), 2);
+            ShowPercent();
+            ApplyGlassSettings();
+        }, App.Save));
+
+        var blurRow = new DockPanel { Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        var check = Ui.Label(Cfg.GlassBlur ? "켜짐" : "꺼짐", 13, Ui.SubText);
+        DockPanel.SetDock(check, Dock.Right);
+        blurRow.Children.Add(check);
+        blurRow.Children.Add(Ui.Label("뒤를 흐리게", 13, Ui.Text));
+        var blurBtn = Ui.Button(blurRow, double.NaN, 44, 10, () =>
+        {
+            Cfg.GlassBlur = !Cfg.GlassBlur;
+            check.Text = Cfg.GlassBlur ? "켜짐" : "꺼짐";
+            ApplyGlassSettings();
+            App.Save();
+        }, "윈도우의 흐림은 세기를 조절할 수 없어서 켜고 끄기만 돼요");
+        blurBtn.Margin = new Thickness(-10, 4, -10, 12);
+        _root.Children.Add(blurBtn);
+
+        _root.Children.Add(new Border { Height = 1, Background = Ui.Border, Margin = new Thickness(0, 0, 0, 8) });
+
+        var quit = Ui.Label("Group by 끝내기", 13, Ui.Text);
+        quit.Margin = new Thickness(10, 0, 0, 0);
+        var quitBtn = Ui.Button(quit, double.NaN, 44, 10, () => Application.Current.Shutdown());
+        quitBtn.Margin = new Thickness(-10, 0, -10, 0);
+        _root.Children.Add(quitBtn);
+    }
+
+    void ApplyGlassSettings()
+    {
+        Ui.Apply(Ui.S, Cfg.GlassAlpha, Cfg.GlassBlur);
+        RefreshGlass();
+    }
+
     // ───────── 메뉴 ─────────
     List<Mi> ItemMenu(Group g, Item it)
     {
@@ -321,11 +387,6 @@ class GroupPanel : GlassWindow
             App.Save();
             ShowHome();
         }, note: "원본 파일은 지워지지 않아요"),
-    };
-
-    List<Mi> SettingsMenu() => new()
-    {
-        Mi.Of("Group by 끝내기", () => Application.Current.Shutdown()),
     };
 
     // ───────── 끌어다 놓기 ─────────

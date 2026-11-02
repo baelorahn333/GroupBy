@@ -34,7 +34,7 @@ static class App
         File.WriteAllText(P.FlagFile, DateTime.Now.ToString("s"));
 
         Cfg = Store.Load(P);
-        Ui.Apply(Skins.Resolve(Cfg.Skin, P), Cfg.GlassAlpha);
+        Ui.Apply(Skins.Resolve(Cfg.Skin, P), Cfg.GlassAlpha, Cfg.GlassBlur);
         SetAutostart(Cfg.Autostart);
 
         _msgWindow = new HwndSource(new HwndSourceParameters("GroupBy.Msg") { Width = 0, Height = 0, WindowStyle = 0 });
