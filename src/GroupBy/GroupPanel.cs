@@ -501,8 +501,32 @@ partial class GroupPanel : ThemedWindow
     // ───────── 끌어다 놓기 ─────────
     void OnDragOver(object sender, DragEventArgs e)
     {
-        e.Effects = _open != null || e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Copy : DragDropEffects.None;
+        bool ok = _open != null || e.Data.GetDataPresent(DragFormat)
+               || (_atHome && FolderGroups.ContainsFolder(DroppedPaths(e.Data))); // 그룹 칸 밖에 놓은 폴더 → 새 폴더 그룹
+        e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
+    }
+
+    static string[] DroppedPaths(IDataObject data) =>
+        data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] paths ? paths : Array.Empty<string>();
+
+    /// <summary>그룹 목록 화면의 빈 곳에 폴더를 놓으면 그 폴더와 연결된 폴더 그룹을 만든다. 폴더는 옮기지 않는다.</summary>
+    void AddFolderGroups(IDataObject data)
+    {
+        var (added, linked) = FolderGroups.FromPaths(DroppedPaths(data), Cfg.Groups);
+        if (added.Count == 0 && linked.Count == 0) return;
+        Cfg.Groups.AddRange(added);
+        if (added.Count > 0) App.Save();
+        ShowHome();
+
+        var text = added.Count switch
+        {
+            0 => $"이미 등록된 폴더입니다: {linked[0]}",
+            1 => $"폴더 그룹 '{added[0].Name}'을(를) 추가했습니다.",
+            _ => $"폴더 그룹 {added.Count}개를 추가했습니다.",
+        };
+        ShowToast(text, null, null);
+        _root.Children.Add(_toast);
     }
 
     void OnDrop(object sender, DragEventArgs e)
@@ -513,6 +537,7 @@ partial class GroupPanel : ThemedWindow
             if (_open is { IsFolder: false }) MoveItem(_open, (int)e.Data.GetData(DragFormat), _open.Items.Count);
             return;
         }
+        if (_atHome) { AddFolderGroups(e.Data); return; }
         if (_open is not { } g) return;
         if (g.IsFolder) { DropOnFolder(g, e.Data); return; }
         var items = Launcher.FromDrop(e.Data);
