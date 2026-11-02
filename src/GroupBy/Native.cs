@@ -35,12 +35,21 @@ static class Native
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] static extern uint GetDpiForSystem();
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
     [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA data);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
     [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attr, ref int v, int size);
 
     /// <summary>마우스 위치 (화면 픽셀)</summary>
     public static (int X, int Y) CursorPos() => GetCursorPos(out var p) ? (p.X, p.Y) : (0, 0);
+
+    /// <summary>지금 앞에 있는 창의 종류 이름</summary>
+    public static string ForegroundClass()
+    {
+        var sb = new StringBuilder(256);
+        GetClassName(GetForegroundWindow(), sb, 256);
+        return sb.ToString();
+    }
 
     public static bool LeftButtonDown() => (GetAsyncKeyState(0x01) & 0x8000) != 0;
 

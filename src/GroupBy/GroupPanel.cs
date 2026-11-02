@@ -15,6 +15,7 @@ partial class GroupPanel : ThemedWindow
 
     static GroupPanel _current;
     DateTime _droppedAt = DateTime.MinValue;
+    DispatcherTimer _leftTimer;
     static DateTime _lastClosedAt = DateTime.MinValue;
 
     readonly double _anchorX; // 패널 가운데로 삼을 X (DIP)
@@ -66,6 +67,7 @@ partial class GroupPanel : ThemedWindow
             _lastClosedAt = DateTime.Now;
             StopWatching();
             _toastTimer?.Stop();
+            _leftTimer?.Stop();
             if (_current == this) _current = null;
         };
         DragOver += OnDragOver;
@@ -75,22 +77,24 @@ partial class GroupPanel : ThemedWindow
     }
 
     /// <summary>
-    /// 다른 곳을 누르면 닫는다. 단, 마우스 버튼을 누르고 있으면 탐색기에서 파일을 끌어오는 중일 수 있으니
-    /// 버튼을 놓을 때까지 기다린다 (그사이 패널에 놓으면 닫지 않는다).
+    /// 패널에서 포커스가 떠난 동안 지켜본다. 다른 프로그램으로 가면 닫고,
+    /// 파일 탐색기·바탕화면에 있거나 마우스 버튼을 누르고 있는 동안(파일을 끌어오는 중일 수 있음)은 열어 둔다.
     /// </summary>
     void CloseIfLeft()
     {
-        if (Ui.Busy != 0 || IsActive || !IsVisible) return;
+        _leftTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (s, e) => CheckLeft(), Dispatcher);
+        _leftTimer.Start();
+        CheckLeft();
+    }
+
+    void CheckLeft()
+    {
+        if (!IsVisible || IsActive) { _leftTimer.Stop(); return; }
+        if (Ui.Busy != 0 || Native.LeftButtonDown()) return;
         if ((DateTime.Now - _droppedAt).TotalMilliseconds < 500) return;
-        if (!Native.LeftButtonDown()) { Close(); return; }
-        var wait = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(100) };
-        wait.Tick += (s, e) =>
-        {
-            if (Native.LeftButtonDown()) return;
-            wait.Stop();
-            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(CloseIfLeft));
-        };
-        wait.Start();
+        if (FocusRule.StaysOpenOver(Native.ForegroundClass())) return;
+        _leftTimer.Stop();
+        Close();
     }
 
     void Place()
