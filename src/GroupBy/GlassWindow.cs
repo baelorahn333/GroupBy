@@ -34,7 +34,7 @@ class GlassWindow : Window
         Shell = new Border();
         Content = new Border
         {
-            Background = Ui.Tint,
+            Background = Brushes.Transparent,
             BorderBrush = Ui.Border,
             BorderThickness = new Thickness(1),
             Child = new Border { BorderBrush = Ui.Highlight, BorderThickness = new Thickness(0, 1, 0, 0), Child = Shell },
@@ -44,7 +44,9 @@ class GlassWindow : Window
         {
             var src = (HwndSource)PresentationSource.FromVisual(this);
             src.CompositionTarget.BackgroundColor = Colors.Transparent;
-            if (!Native.ApplyBackdrop(src.Handle))
+            var tint = ((SolidColorBrush)Ui.Tint).Color;
+            uint argb = (uint)tint.A << 24 | (uint)tint.R << 16 | (uint)tint.G << 8 | tint.B;
+            if (!Native.ApplyGlass(src.Handle, argb))
                 ((Border)Content).Background = new SolidColorBrush(Color.FromArgb(0xE6, 0x1E, 0x29, 0x3B)); // 아크릴이 없는 윈도우: 어두운 반투명
         };
         if (busy)

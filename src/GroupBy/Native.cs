@@ -61,15 +61,28 @@ static class Native
         return SHAppBarMessage(5 /*ABM_GETTASKBARPOS*/, ref d) != IntPtr.Zero ? d.rc : null;
     }
 
-    /// <summary>윈도우 11 아크릴 배경(진짜 흐림) + 어두운 테두리 + 둥근 모서리. 실패하면 false.</summary>
-    public static bool ApplyBackdrop(IntPtr h)
+    [StructLayout(LayoutKind.Sequential)] struct AccentPolicy { public int State, Flags; public uint Color; public int Anim; }
+    [StructLayout(LayoutKind.Sequential)] struct CompData { public int Attr; public IntPtr Data; public int Size; }
+    [DllImport("user32.dll")] static extern int SetWindowCompositionAttribute(IntPtr h, ref CompData d);
+
+    /// <summary>
+    /// 우리 창 뒤를 흐리게 하고 그 위에 우리가 고른 색(argb)을 깐다. 모서리는 윈도우가 둥글게 깎는다.
+    /// (윈도우 기본 아크릴은 회색이 진해서 쓰지 않는다)
+    /// </summary>
+    public static bool ApplyGlass(IntPtr h, uint argb)
     {
-        var m = new MARGINS { L = -1, R = -1, T = -1, B = -1 };
-        DwmExtendFrameIntoClientArea(h, ref m);
-        int dark = 1, round = 2, acrylic = 3;
-        DwmSetWindowAttribute(h, 20, ref dark, 4);   // DWMWA_USE_IMMERSIVE_DARK_MODE
-        DwmSetWindowAttribute(h, 33, ref round, 4);  // DWMWA_WINDOW_CORNER_PREFERENCE = ROUND
-        return DwmSetWindowAttribute(h, 38, ref acrylic, 4) == 0; // DWMWA_SYSTEMBACKDROP_TYPE = TRANSIENTWINDOW(acrylic)
+        int round = 2;
+        DwmSetWindowAttribute(h, 33, ref round, 4); // DWMWA_WINDOW_CORNER_PREFERENCE = ROUND
+        uint abgr = (argb & 0xFF000000) | ((argb & 0xFF) << 16) | (argb & 0xFF00) | ((argb >> 16) & 0xFF);
+        var p = new AccentPolicy { State = 4 /*ACRYLICBLURBEHIND*/, Flags = 2, Color = abgr };
+        var mem = Marshal.AllocHGlobal(Marshal.SizeOf(p));
+        try
+        {
+            Marshal.StructureToPtr(p, mem, false);
+            var d = new CompData { Attr = 19 /*WCA_ACCENT_POLICY*/, Data = mem, Size = Marshal.SizeOf(p) };
+            return SetWindowCompositionAttribute(h, ref d) != 0;
+        }
+        finally { Marshal.FreeHGlobal(mem); }
     }
 
     public class WinInfo { public IntPtr H; public uint Pid; public bool Min; }
