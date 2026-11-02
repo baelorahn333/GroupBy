@@ -11,8 +11,6 @@ namespace GroupBy;
 /// <summary>작업표시줄 아이콘을 누르면 뜨는 패널: 그룹 목록 화면 ↔ 그룹 안 화면 (시안 Main).</summary>
 class GroupPanel : ThemedWindow
 {
-    public const double PanelWidth = 440, Pad = 24;
-    const double TileHeight = 152, BoxSize = 100, ItemWidth = 98, ItemHeight = 100, ItemIcon = 52;
     const string DragFormat = "groupby-item";
 
     static GroupPanel _current;
@@ -24,6 +22,7 @@ class GroupPanel : ThemedWindow
     bool _inSettings;
 
     static Config Cfg => App.Cfg;
+    static PanelLayout L => PanelLayout.For(Cfg.PanelWidth, Cfg.PanelPadding);
 
     /// <summary>작업표시줄 아이콘을 누를 때마다: 열려 있으면 닫고, 닫혀 있으면 연다.</summary>
     public static void Toggle(int px, int py)
@@ -41,7 +40,7 @@ class GroupPanel : ThemedWindow
     GroupPanel(double anchorX) : base(busy: false)
     {
         _anchorX = anchorX;
-        Width = PanelWidth;
+        Width = Cfg.PanelWidth;
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = -10000; Top = -10000;
@@ -52,7 +51,7 @@ class GroupPanel : ThemedWindow
             Content = _root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             MaxHeight = SystemParameters.PrimaryScreenHeight * 0.75,
         };
-        _root.Margin = new Thickness(Pad);
+        _root.Margin = new Thickness(Cfg.PanelPadding);
         Shell.Child = scroll;
 
         SizeChanged += (s, e) => Place();
@@ -76,7 +75,9 @@ class GroupPanel : ThemedWindow
         var area = SystemParameters.WorkArea;
         double bottom = area.Bottom;
         if (Native.TaskbarRect() is { } tb && tb.Top > 0) bottom = Math.Min(bottom, tb.Top * Native.PixelToDip);
-        Left = Math.Clamp(_anchorX - ActualWidth / 2, area.Left + 12, area.Right - ActualWidth - 12);
+        // 설정 화면에서 크기를 조절하는 동안은 왼쪽을 고정한다 (막대가 마우스에서 밀려나지 않게)
+        if (!_inSettings || Left < area.Left) Left = Math.Clamp(_anchorX - ActualWidth / 2, area.Left + 12, area.Right - ActualWidth - 12);
+        else if (Left + ActualWidth > area.Right - 12) Left = area.Right - ActualWidth - 12;
         Top = Math.Max(area.Top + 12, bottom - 12 - ActualHeight);
     }
 
@@ -91,20 +92,21 @@ class GroupPanel : ThemedWindow
         var gear = Ui.Button(Ui.Glyph(Ui.GlyphGear, 18), 36, 36, 10, ShowSettings, "설정");
         DockPanel.SetDock(gear, Dock.Right);
         header.Children.Add(gear);
-        header.Children.Add(Ui.Label("Group by", 16, Ui.Text, FontWeights.Medium));
+        header.Children.Add(Ui.Label("GroupBy", 16, Ui.Text, FontWeights.Medium));
         _root.Children.Add(header);
 
         var grid = new UniformGrid { Columns = 3 };
         foreach (var g in Cfg.Groups) grid.Children.Add(GroupTile(g));
         grid.Children.Add(NewGroupTile());
         _root.Children.Add(grid);
+        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Place));
     }
 
     FrameworkElement GroupTile(Group g)
     {
-        var minis = new UniformGrid { Columns = 2, Rows = 2, Margin = new Thickness(12) };
+        var minis = new UniformGrid { Columns = 2, Rows = 2, Margin = new Thickness(L.BoxSize * 0.08) };
         foreach (var it in ItemsOf(g).Take(4))
-            minis.Children.Add(new Border { Margin = new Thickness(4), Child = Icons.Element(it, 30) });
+            minis.Children.Add(new Border { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Child = Icons.Element(it, L.MiniIcon) });
 
         var name = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
         if (g.IsFolder)
@@ -114,14 +116,14 @@ class GroupPanel : ThemedWindow
             name.Children.Add(folder);
         }
         var label = Ui.Label(g.Name, 13, Ui.Text);
-        label.MaxWidth = 110;
+        label.MaxWidth = L.BoxSize + 8;
         name.Children.Add(label);
 
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        stack.Children.Add(Ui.TileBox(BoxSize, BoxSize, Ui.S.TileRadius, minis));
+        stack.Children.Add(Ui.TileBox(L.BoxSize, L.BoxSize, Ui.S.TileRadius, minis));
         stack.Children.Add(name);
 
-        var tile = Ui.Button(stack, double.NaN, TileHeight, 14, () => ShowGroup(g), g.IsFolder ? g.FolderPath : null);
+        var tile = Ui.Button(stack, double.NaN, L.TileHeight, 14, () => ShowGroup(g), g.IsFolder ? g.FolderPath : null);
         tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), GroupMenu(g)); };
         return tile;
     }
@@ -130,7 +132,7 @@ class GroupPanel : ThemedWindow
     {
         var box = new Border
         {
-            Width = BoxSize, Height = BoxSize, CornerRadius = new CornerRadius(Ui.S.TileRadius),
+            Width = L.BoxSize, Height = L.BoxSize, CornerRadius = new CornerRadius(Ui.S.TileRadius),
             BorderBrush = Ui.Border, BorderThickness = new Thickness(1),
             Child = Ui.Glyph(Ui.GlyphPlus, 24, 1.5),
         };
@@ -140,7 +142,7 @@ class GroupPanel : ThemedWindow
         label.HorizontalAlignment = HorizontalAlignment.Center;
         label.Margin = new Thickness(0, 10, 0, 0);
         stack.Children.Add(label);
-        return Ui.Button(stack, double.NaN, TileHeight, 14, NewGroup, "새 그룹 만들기");
+        return Ui.Button(stack, double.NaN, L.TileHeight, 14, NewGroup, "새 그룹 만들기");
     }
 
     void NewGroup()
@@ -181,7 +183,7 @@ class GroupPanel : ThemedWindow
             return;
         }
 
-        var wrap = new WrapPanel { Width = PanelWidth - Pad * 2 };
+        var wrap = new WrapPanel { Width = L.InnerWidth };
         for (int i = 0; i < items.Count; i++) wrap.Children.Add(ItemTile(g, items[i], i));
         _root.Children.Add(wrap);
     }
@@ -189,16 +191,16 @@ class GroupPanel : ThemedWindow
     FrameworkElement ItemTile(Group g, Item it, int index)
     {
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var icon = Icons.Element(it, ItemIcon);
+        var icon = Icons.Element(it, L.ItemIcon);
         icon.Margin = new Thickness(0, 0, 0, 8);
         stack.Children.Add(icon);
         var name = Ui.Label(it.Name, 12, Ui.Text);
         name.HorizontalAlignment = HorizontalAlignment.Center;
-        name.MaxWidth = ItemWidth - 8;
+        name.MaxWidth = L.ItemWidth - 6;
         stack.Children.Add(name);
 
         bool exists = Launcher.Exists(it);
-        var tile = Ui.Button(stack, ItemWidth, ItemHeight, 12, () => Open(g, it), exists ? it.Target : "원본을 찾을 수 없어요");
+        var tile = Ui.Button(stack, L.ItemWidth, L.ItemHeight, 12, () => Open(g, it), exists ? it.Target : "원본을 찾을 수 없어요");
         if (!exists) tile.Opacity = 0.5;
         tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), ItemMenu(g, it)); };
 
@@ -289,11 +291,39 @@ class GroupPanel : ThemedWindow
         header.Children.Add(title);
         _root.Children.Add(header);
 
-        var quit = Ui.Label("Group by 끝내기", 13, Ui.Text);
+        AddSlider("창 크기", Cfg.PanelWidth, PanelLayout.MinWidth, PanelLayout.MaxWidth, v =>
+        {
+            Cfg.PanelWidth = v;
+            Width = v;
+        });
+        AddSlider("그룹과 창 사이 여백", Cfg.PanelPadding, PanelLayout.MinPadding, PanelLayout.MaxPadding, v =>
+        {
+            Cfg.PanelPadding = v;
+            _root.Margin = new Thickness(v);
+        });
+        _root.Children.Add(new Border { Height = 1, Background = Ui.Border, Margin = new Thickness(0, 4, 0, 8) });
+
+        var quit = Ui.Label("GroupBy 끝내기", 13, Ui.Text);
         quit.Margin = new Thickness(10, 0, 0, 0);
         var quitBtn = Ui.Button(quit, double.NaN, 44, 10, () => Application.Current.Shutdown());
         quitBtn.Margin = new Thickness(-10, 0, -10, 0);
         _root.Children.Add(quitBtn);
+    }
+
+    void AddSlider(string name, double value, double min, double max, Action<double> set)
+    {
+        var row = new DockPanel();
+        var number = Ui.Label(Math.Round(value).ToString(), 13, Ui.SubText);
+        DockPanel.SetDock(number, Dock.Right);
+        row.Children.Add(number);
+        row.Children.Add(Ui.Label(name, 13, Ui.Text));
+        _root.Children.Add(row);
+        _root.Children.Add(Ui.Slider(200, (value - min) / (max - min), v =>
+        {
+            var x = Math.Round(min + v * (max - min));
+            number.Text = x.ToString();
+            set(x);
+        }, App.Save));
     }
 
     // ───────── 메뉴 ─────────

@@ -130,7 +130,7 @@ static class App
     static void AskImsImport()
     {
         if (TestMode || Cfg.ImsImportDone || !File.Exists(ImsImport.DefaultPath)) return;
-        var answer = MessageBox.Show("ImS에서 쓰던 그룹을 Group by로 가져올까요?\nImS 설정은 바뀌지 않아요.", "Group by", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        var answer = MessageBox.Show("ImS에서 쓰던 그룹을 GroupBy로 가져올까요?\nImS 설정은 바뀌지 않아요.", "GroupBy", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer == MessageBoxResult.Yes) ImportIms();
         Cfg.ImsImportDone = true;
         Save();

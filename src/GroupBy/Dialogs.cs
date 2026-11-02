@@ -60,7 +60,7 @@ static class Dlg
         return result;
     }
 
-    public static void Info(string message, string title = "Group by")
+    public static void Info(string message, string title = "GroupBy")
     {
         var w = Make(title, 380, out var body);
         body.Children.Add(Message(message));

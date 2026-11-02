@@ -49,6 +49,8 @@ public static class Store
             if (g.Kind == "folder" && string.IsNullOrWhiteSpace(g.FolderPath)) g.Kind = "list";
         }
         if (string.IsNullOrWhiteSpace(c.Skin)) c.Skin = defaults.Skin;
+        c.PanelWidth = double.IsNaN(c.PanelWidth) ? defaults.PanelWidth : Math.Clamp(c.PanelWidth, PanelLayout.MinWidth, PanelLayout.MaxWidth);
+        c.PanelPadding = double.IsNaN(c.PanelPadding) ? defaults.PanelPadding : Math.Clamp(c.PanelPadding, PanelLayout.MinPadding, PanelLayout.MaxPadding);
         return c;
     }
 }

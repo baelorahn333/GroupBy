@@ -113,6 +113,37 @@ static class Ui
         return b;
     }
 
+    /// <summary>끌어서 0~1 값을 고르는 막대. 폭은 고정이다(창 크기가 바뀌어도 막대가 움직이지 않게).</summary>
+    public static FrameworkElement Slider(double width, double value, Action<double> changed, Action released)
+    {
+        const double thumb = 18;
+        var track = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Border, VerticalAlignment = VerticalAlignment.Center };
+        var fill = new Border { Height = 4, CornerRadius = new CornerRadius(2), Background = Text, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        var knob = new Border { Width = thumb, Height = thumb, CornerRadius = new CornerRadius(thumb / 2), Background = Text, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
+        var host = new Grid { Width = width, Height = 44, HorizontalAlignment = HorizontalAlignment.Left, Background = Brushes.Transparent, Cursor = Cursors.Hand };
+        host.Children.Add(track);
+        host.Children.Add(fill);
+        host.Children.Add(knob);
+
+        void Draw()
+        {
+            double x = Math.Clamp(value, 0, 1) * (width - thumb);
+            knob.Margin = new Thickness(x, 0, 0, 0);
+            fill.Width = x + thumb / 2;
+        }
+        void Pick(MouseEventArgs e)
+        {
+            value = Math.Clamp((e.GetPosition(host).X - thumb / 2) / (width - thumb), 0, 1);
+            Draw();
+            changed(value);
+        }
+        Draw();
+        host.MouseLeftButtonDown += (s, e) => { host.CaptureMouse(); Pick(e); e.Handled = true; };
+        host.MouseMove += (s, e) => { if (host.IsMouseCaptured) Pick(e); };
+        host.MouseLeftButtonUp += (s, e) => { if (host.IsMouseCaptured) { host.ReleaseMouseCapture(); released(); } e.Handled = true; };
+        return host;
+    }
+
     public static TextBox Input(string text) => new()
     {
         Text = text, FontSize = 15, FontFamily = Font, Foreground = Text, CaretBrush = Text,
