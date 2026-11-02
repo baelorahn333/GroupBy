@@ -6,23 +6,32 @@ public class PanelLayoutTests : IDisposable
     public void Dispose() => _t.Dispose();
 
     [Fact]
-    public void Defaults_AreSmallerThanFirstDesign()
+    public void Defaults_AreUserChosenSize()
     {
         var c = new Config();
-        Assert.Equal(340, c.PanelWidth);
-        Assert.Equal(16, c.PanelPadding);
+        Assert.Equal(300, c.PanelWidth);
+        Assert.Equal(15, c.PanelPadding);
     }
 
     [Fact]
-    public void For_DefaultSize_FitsThreeTilesAndFourItems()
+    public void For_DefaultSize_BoxesFillInnerWidthWithEvenGaps()
     {
-        var l = PanelLayout.For(340, 16);
-        Assert.Equal(308, l.InnerWidth);
-        Assert.True(l.BoxSize * 3 <= l.InnerWidth);
+        var l = PanelLayout.For(300, 15);
+        Assert.Equal(270, l.InnerWidth);
+        Assert.Equal(12, l.Gap);
+        Assert.Equal(82, l.BoxSize);
+        Assert.Equal(l.InnerWidth, l.BoxSize * 3 + l.Gap * 2); // 양쪽 끝이 제목과 나란하다
         Assert.True(l.TileHeight > l.BoxSize);
-        Assert.Equal(77, l.ItemWidth);
-        Assert.True(l.ItemIcon < l.ItemWidth);
         Assert.True(l.MiniIcon * 2 < l.BoxSize);
+    }
+
+    [Fact]
+    public void For_DefaultSize_FourItemsFit()
+    {
+        var l = PanelLayout.For(300, 15);
+        Assert.Equal(l.InnerWidth + PanelLayout.ItemOverhang * 2, l.ItemWidth * 4);
+        Assert.True(l.ItemIcon < l.ItemWidth);
+        Assert.True(l.ItemHeight > l.ItemIcon);
     }
 
     [Fact]

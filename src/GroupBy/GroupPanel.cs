@@ -88,14 +88,15 @@ class GroupPanel : ThemedWindow
         _inSettings = false;
         _root.Children.Clear();
 
-        var header = new DockPanel { Height = 36, Margin = new Thickness(0, 0, 0, 16) };
+        var header = new DockPanel { Height = 24, Margin = new Thickness(0, 0, 0, Cfg.PanelPadding) };
         var gear = Ui.Button(Ui.Glyph(Ui.GlyphGear, 18), 36, 36, 10, ShowSettings, "설정");
+        gear.Margin = new Thickness(0, -6, -9, -6); // 아이콘이 오른쪽 상자 끝과 나란하게
         DockPanel.SetDock(gear, Dock.Right);
         header.Children.Add(gear);
         header.Children.Add(Ui.Label("GroupBy", 16, Ui.Text, FontWeights.Medium));
         _root.Children.Add(header);
 
-        var grid = new UniformGrid { Columns = 3 };
+        var grid = new WrapPanel { Width = L.InnerWidth + L.Gap, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
         foreach (var g in Cfg.Groups) grid.Children.Add(GroupTile(g));
         grid.Children.Add(NewGroupTile());
         _root.Children.Add(grid);
@@ -108,22 +109,23 @@ class GroupPanel : ThemedWindow
         foreach (var it in ItemsOf(g).Take(4))
             minis.Children.Add(new Border { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Child = Icons.Element(it, L.MiniIcon) });
 
-        var name = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
+        var name = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(-6, 8, -6, 0) };
         if (g.IsFolder)
         {
             var folder = Ui.Glyph(Ui.GlyphFolder, 13, 2);
             folder.Margin = new Thickness(0, 0, 5, 0);
             name.Children.Add(folder);
         }
-        var label = Ui.Label(g.Name, 13, Ui.Text);
-        label.MaxWidth = L.BoxSize + 8;
+        var label = Ui.Label(g.Name, 12, Ui.Text);
+        label.MaxWidth = L.BoxSize + L.Gap;
         name.Children.Add(label);
 
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         stack.Children.Add(Ui.TileBox(L.BoxSize, L.BoxSize, Ui.S.TileRadius, minis));
         stack.Children.Add(name);
 
-        var tile = Ui.Button(stack, double.NaN, L.TileHeight, 14, () => ShowGroup(g), g.IsFolder ? g.FolderPath : null);
+        var tile = Ui.Button(stack, L.BoxSize, L.TileHeight, 0, () => ShowGroup(g), g.IsFolder ? g.FolderPath : null);
+        tile.Margin = new Thickness(0, 0, L.Gap, L.Gap);
         tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), GroupMenu(g)); };
         return tile;
     }
@@ -138,11 +140,13 @@ class GroupPanel : ThemedWindow
         };
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         stack.Children.Add(box);
-        var label = Ui.Label("새 그룹", 13, Ui.Text);
+        var label = Ui.Label("새 그룹", 12, Ui.Text);
         label.HorizontalAlignment = HorizontalAlignment.Center;
-        label.Margin = new Thickness(0, 10, 0, 0);
+        label.Margin = new Thickness(0, 8, 0, 0);
         stack.Children.Add(label);
-        return Ui.Button(stack, double.NaN, L.TileHeight, 14, NewGroup, "새 그룹 만들기");
+        var tile = Ui.Button(stack, L.BoxSize, L.TileHeight, 0, NewGroup, "새 그룹 만들기");
+        tile.Margin = new Thickness(0, 0, L.Gap, L.Gap);
+        return tile;
     }
 
     void NewGroup()
@@ -162,11 +166,12 @@ class GroupPanel : ThemedWindow
         _inSettings = false;
         _root.Children.Clear();
 
-        var header = new DockPanel { Height = 36, Margin = new Thickness(0, 0, 0, 12) };
+        var header = new DockPanel { Height = 24, Margin = new Thickness(0, 0, 0, Cfg.PanelPadding) };
         var back = Ui.Button(Ui.Glyph(Ui.GlyphBack, 18, 2), 36, 36, 10, ShowHome, "그룹 목록으로");
+        back.Margin = new Thickness(-9, -6, 0, -6); // 화살표가 왼쪽 끝과 나란하게
         header.Children.Add(back);
         var title = Ui.Label(g.Name, 16, Ui.Text, FontWeights.Medium);
-        title.Margin = new Thickness(8, 0, 0, 0);
+        title.Margin = new Thickness(0, 0, 0, 0);
         title.Cursor = Cursors.IBeam;
         title.ToolTip = "눌러서 이름 바꾸기";
         title.MouseLeftButtonUp += (s, e) => Rename(g);
@@ -183,7 +188,7 @@ class GroupPanel : ThemedWindow
             return;
         }
 
-        var wrap = new WrapPanel { Width = L.InnerWidth };
+        var wrap = new WrapPanel { Width = L.ItemWidth * 4, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-PanelLayout.ItemOverhang, 0, -PanelLayout.ItemOverhang, 0) };
         for (int i = 0; i < items.Count; i++) wrap.Children.Add(ItemTile(g, items[i], i));
         _root.Children.Add(wrap);
     }
@@ -192,7 +197,7 @@ class GroupPanel : ThemedWindow
     {
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         var icon = Icons.Element(it, L.ItemIcon);
-        icon.Margin = new Thickness(0, 0, 0, 8);
+        icon.Margin = new Thickness(0, 0, 0, 6);
         stack.Children.Add(icon);
         var name = Ui.Label(it.Name, 12, Ui.Text);
         name.HorizontalAlignment = HorizontalAlignment.Center;
@@ -284,10 +289,11 @@ class GroupPanel : ThemedWindow
         _inSettings = true;
         _root.Children.Clear();
 
-        var header = new DockPanel { Height = 36, Margin = new Thickness(0, 0, 0, 16) };
-        header.Children.Add(Ui.Button(Ui.Glyph(Ui.GlyphBack, 18, 2), 36, 36, 10, ShowHome, "그룹 목록으로"));
+        var header = new DockPanel { Height = 24, Margin = new Thickness(0, 0, 0, Cfg.PanelPadding) };
+        var back = Ui.Button(Ui.Glyph(Ui.GlyphBack, 18, 2), 36, 36, 10, ShowHome, "그룹 목록으로");
+        back.Margin = new Thickness(-9, -6, 0, -6);
+        header.Children.Add(back);
         var title = Ui.Label("설정", 16, Ui.Text, FontWeights.Medium);
-        title.Margin = new Thickness(8, 0, 0, 0);
         header.Children.Add(title);
         _root.Children.Add(header);
 
@@ -300,6 +306,7 @@ class GroupPanel : ThemedWindow
         {
             Cfg.PanelPadding = v;
             _root.Margin = new Thickness(v);
+            header.Margin = new Thickness(0, 0, 0, v);
         });
         _root.Children.Add(new Border { Height = 1, Background = Ui.Border, Margin = new Thickness(0, 4, 0, 8) });
 
@@ -318,7 +325,7 @@ class GroupPanel : ThemedWindow
         row.Children.Add(number);
         row.Children.Add(Ui.Label(name, 13, Ui.Text));
         _root.Children.Add(row);
-        _root.Children.Add(Ui.Slider(200, (value - min) / (max - min), v =>
+        _root.Children.Add(Ui.Slider(L.InnerWidth < 200 ? L.InnerWidth : 200, (value - min) / (max - min), v =>
         {
             var x = Math.Round(min + v * (max - min));
             number.Text = x.ToString();
