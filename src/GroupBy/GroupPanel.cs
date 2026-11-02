@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -259,18 +260,20 @@ partial class GroupPanel : ThemedWindow
         if (!exists) tile.Opacity = 0.5;
         tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), ItemMenu(g, it)); };
 
+        Point? down = null;
+        tile.PreviewMouseLeftButtonDown += (s, e) => down = e.GetPosition(tile);
+        tile.PreviewMouseLeftButtonUp += (s, e) => down = null;
+        tile.PreviewMouseMove += (s, e) =>
+        {
+            if (down is not { } d || e.LeftButton != MouseButtonState.Pressed) return;
+            var p = e.GetPosition(tile);
+            if (Math.Abs(p.X - d.X) < 6 && Math.Abs(p.Y - d.Y) < 6) return;
+            down = null;
+            StartDragOut(tile, g, it, index);
+        };
+
         if (!g.IsFolder)
         {
-            Point? down = null;
-            tile.PreviewMouseLeftButtonDown += (s, e) => down = e.GetPosition(tile);
-            tile.PreviewMouseMove += (s, e) =>
-            {
-                if (down is not { } d || e.LeftButton != MouseButtonState.Pressed) return;
-                var p = e.GetPosition(tile);
-                if (Math.Abs(p.X - d.X) < 6 && Math.Abs(p.Y - d.Y) < 6) return;
-                down = null;
-                DragDrop.DoDragDrop(tile, new DataObject(DragFormat, index), DragDropEffects.Move);
-            };
             tile.AllowDrop = true;
             tile.Drop += (s, e) =>
             {
@@ -280,6 +283,46 @@ partial class GroupPanel : ThemedWindow
             };
         }
         return tile;
+    }
+
+    /// <summary>
+    /// 항목을 끌기 시작한다. 패널 안에 놓으면 순서 바꾸기, 다른 폴더에 놓으면 복사다.
+    /// 목록 그룹은 원본 위치만 기억하므로 복사만 된다. 폴더 그룹은 기본이 복사이고 Shift를 누르면 옮긴다.
+    /// </summary>
+    void StartDragOut(FrameworkElement tile, Group g, Item it, int index)
+    {
+        var data = new DataObject();
+        if (!g.IsFolder) data.SetData(DragFormat, index);
+        var path = DragOutPath(it);
+        if (path != null)
+        {
+            data.SetData(DataFormats.FileDrop, new[] { path });
+            data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(1))); // 1 = 복사
+        }
+        else if (g.IsFolder) return; // 끌어낼 파일이 없음
+
+        var allowed = g.IsFolder ? DragDropEffects.Copy | DragDropEffects.Move : DragDropEffects.Copy;
+        DragDrop.DoDragDrop(tile, data, allowed);
+    }
+
+    /// <summary>끌어낼 파일 경로. 사이트와 프로그램은 임시 폴더에 .url·바로가기를 만들어 건넨다. 원본이 없으면 null.</summary>
+    static string DragOutPath(Item it)
+    {
+        if (!Launcher.Exists(it)) return null;
+        var kind = DragOut.Classify(it);
+        if (kind == DragOutKind.AsIs) return it.Target;
+        try
+        {
+            Directory.CreateDirectory(App.DragTempDir);
+            if (kind == DragOutKind.UrlFile) return Exporter.WriteUrlFile(it, App.DragTempDir);
+            var lnk = Path.Combine(App.DragTempDir, FolderOps.UniqueName(App.DragTempDir, Exporter.SafeName(it.Name) + ".lnk"));
+            return Launcher.CreateShortcut(lnk, it.Target) ? lnk : null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            App.Log("끌어내기 준비 실패: " + e.Message);
+            return null;
+        }
     }
 
     void Open(Group g, Item it)
@@ -396,8 +439,7 @@ partial class GroupPanel : ThemedWindow
     // ───────── 끌어다 놓기 ─────────
     void OnDragOver(object sender, DragEventArgs e)
     {
-        e.Effects = e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Move
-                  : _open != null ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Effects = _open != null || e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 

@@ -45,8 +45,7 @@ public static class Exporter
             switch (it.Kind)
             {
                 case "url":
-                    var name = FolderOps.UniqueName(output, SafeName(it.Name) + ".url");
-                    File.WriteAllText(Path.Combine(output, name), $"[InternetShortcut]\r\nURL={it.Target}\r\n");
+                    WriteUrlFile(it, output);
                     break;
                 case "app" when !it.Target.EndsWith(".lnk", StringComparison.OrdinalIgnoreCase):
                     failed.Add((it.Target, ErrApp));
@@ -58,6 +57,14 @@ public static class Exporter
             }
         }
         return failed;
+    }
+
+    /// <summary>사이트 항목을 .url 파일로 쓴다 (덮어쓰지 않음). 만든 파일 경로를 돌려준다.</summary>
+    public static string WriteUrlFile(Item it, string folder)
+    {
+        var path = Path.Combine(folder, FolderOps.UniqueName(folder, SafeName(it.Name) + ".url"));
+        File.WriteAllText(path, $"[InternetShortcut]\r\nURL={it.Target}\r\n");
+        return path;
     }
 
     /// <summary>파일 이름에 쓸 수 없는 글자를 _로 바꾼다.</summary>

@@ -83,8 +83,13 @@ static class App
         return Skins.ForTaskbar(light, accent);
     }
 
+    /// <summary>끌어낼 때 쓰는 임시 .url·바로가기 폴더. 프로그램이 끝날 때 지운다.</summary>
+    public static string DragTempDir { get; } = Path.Combine(Path.GetTempPath(), "GroupByDrag");
+
     public static void Stop()
     {
+        try { if (Directory.Exists(DragTempDir)) Directory.Delete(DragTempDir, true); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         try { _cts?.Cancel(); } catch (ObjectDisposedException) { }
         if (_msgWindow != null) Native.UnregisterEmergencyKey(_msgWindow.Handle);
         try { File.Delete(P.FlagFile); } catch (IOException) { }
