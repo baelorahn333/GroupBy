@@ -11,7 +11,7 @@ partial class GroupPanel
 {
     string _newName = "새 그룹";
     bool _newIsFolder;
-    bool _newExisting;       // 있는 폴더 연결
+    bool _newExisting;       // 기존 폴더 연결
     string _newPickedParent; // 새 폴더를 만들 곳 (null이면 문서)
     string _newPickedFolder; // 연결할 폴더
 
@@ -34,7 +34,7 @@ partial class GroupPanel
     void ShowNewGroup(bool focusName = false)
     {
         ClearView(atHome: false);
-        _root.Children.Add(Header("새 그룹", ShowHome, "그룹 목록으로"));
+        _root.Children.Add(Header("새 그룹", ShowHome, "그룹 목록"));
 
         var nameLabel = Ui.Label("그룹 이름", 12, Ui.SubText);
         nameLabel.Margin = new Thickness(0, 0, 0, 6);
@@ -45,8 +45,8 @@ partial class GroupPanel
         if (focusName) Dispatcher.BeginInvoke(new Action(() => { tb.Focus(); tb.SelectAll(); }));
 
         var kinds = new UniformGrid { Columns = 2, Margin = new Thickness(-4, 0, -4, 12) };
-        kinds.Children.Add(KindCard("목록 그룹", "프로그램·사이트·자주 여는 파일. 위치만 기억해요.", Ui.GlyphGrid, !_newIsFolder, () => { _newIsFolder = false; ShowNewGroup(); }));
-        kinds.Children.Add(KindCard("폴더 그룹", "영화·문서처럼 한곳에 보관할 것. 진짜 폴더와 연결돼요.", Ui.GlyphFolder, _newIsFolder, () => { _newIsFolder = true; ShowNewGroup(); }));
+        kinds.Children.Add(KindCard("목록 그룹", "프로그램, 사이트, 자주 여는 파일을 등록합니다. 원본 위치만 저장합니다.", Ui.GlyphGrid, !_newIsFolder, () => { _newIsFolder = false; ShowNewGroup(); }));
+        kinds.Children.Add(KindCard("폴더 그룹", "실제 폴더에 연결하여 파일을 한곳에 보관합니다.", Ui.GlyphFolder, _newIsFolder, () => { _newIsFolder = true; ShowNewGroup(); }));
         _root.Children.Add(kinds);
 
         TextBlock pathLabel = null;
@@ -54,7 +54,7 @@ partial class GroupPanel
         {
             var seg = new UniformGrid { Columns = 2, Margin = new Thickness(-2, 0, -2, 8) };
             seg.Children.Add(Segment("새 폴더 만들기", !_newExisting, () => { _newExisting = false; ShowNewGroup(); }));
-            seg.Children.Add(Segment("있는 폴더 연결", _newExisting, () =>
+            seg.Children.Add(Segment("기존 폴더 연결", _newExisting, () =>
             {
                 _newExisting = true;
                 if (_newPickedFolder == null) PickExisting();
@@ -63,12 +63,12 @@ partial class GroupPanel
             _root.Children.Add(seg);
 
             var row = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
-            var change = Ui.Label("위치 바꾸기", 12, Ui.Text);
+            var change = Ui.Label("위치 변경", 12, Ui.Text);
             change.HorizontalAlignment = HorizontalAlignment.Center;
             var changeBtn = Ui.Button(change, 76, 32, 8, () =>
             {
                 if (_newExisting) PickExisting();
-                else if (PickFolder("새 폴더를 만들 곳 고르기") is { } p) _newPickedParent = p;
+                else if (PickFolder("새 폴더 위치 선택") is { } p) _newPickedParent = p;
                 ShowNewGroup();
             });
             DockPanel.SetDock(changeBtn, Dock.Right);
@@ -82,7 +82,7 @@ partial class GroupPanel
         {
             if (pathLabel == null) return;
             var p = _newExisting ? _newPickedFolder : NewFolderPath();
-            pathLabel.Text = p == null ? "폴더를 골라 주세요" : FolderOps.Trail(p);
+            pathLabel.Text = p == null ? "폴더를 선택하십시오." : FolderOps.Trail(p);
             pathLabel.ToolTip = p;
         }
         ShowPath();
@@ -97,13 +97,13 @@ partial class GroupPanel
 
     void PickExisting()
     {
-        if (PickFolder("연결할 폴더 고르기") is { } p) _newPickedFolder = p;
+        if (PickFolder("연결할 폴더 선택") is { } p) _newPickedFolder = p;
     }
 
     void CreateNewGroup()
     {
         var name = (_newName ?? "").Trim();
-        if (name.Length == 0) { Dlg.Info("그룹 이름을 적어 주세요."); return; }
+        if (name.Length == 0) { Dlg.Info("그룹 이름을 입력하십시오."); return; }
 
         var g = new Group { Name = name };
         if (_newIsFolder)
@@ -111,7 +111,7 @@ partial class GroupPanel
             g.Kind = "folder";
             if (_newExisting)
             {
-                if (_newPickedFolder == null) { Dlg.Info("연결할 폴더를 골라 주세요."); return; }
+                if (_newPickedFolder == null) { Dlg.Info("연결할 폴더를 선택하십시오."); return; }
                 g.FolderPath = _newPickedFolder;
             }
             else
@@ -120,7 +120,7 @@ partial class GroupPanel
                 try { Directory.CreateDirectory(g.FolderPath); }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException)
                 {
-                    Dlg.Info("폴더를 만들지 못했어요.\n" + e.Message);
+                    Dlg.Info("폴더를 만들 수 없습니다.\n" + e.Message);
                     return;
                 }
             }

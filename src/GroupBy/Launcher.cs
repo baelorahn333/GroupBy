@@ -39,14 +39,14 @@ static class Launcher
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { /* 사용자가 취소 */ }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
         {
-            Dlg.Info("열 수 없어요.\n" + ex.Message);
+            Dlg.Info("열 수 없습니다.\n" + ex.Message);
         }
     }
 
     public static void OpenLocation(Item it)
     {
         if (it.Kind == "url") return;
-        if (!Exists(it)) { Dlg.Info("원본을 찾을 수 없어요.\n" + it.Target); return; }
+        if (!Exists(it)) { Dlg.Info("원본을 찾을 수 없습니다..\n" + it.Target); return; }
         var args = Directory.Exists(it.Target) ? "\"" + it.Target + "\"" : "/select,\"" + it.Target + "\"";
         Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
     }
@@ -119,7 +119,7 @@ static class Launcher
                 Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
             return null;
         }
-        catch (OperationCanceledException) { return "취소했어요"; }
+        catch (OperationCanceledException) { return "취소되었습니다."; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return e.Message; }
     }
 

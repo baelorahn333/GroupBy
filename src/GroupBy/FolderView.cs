@@ -18,7 +18,7 @@ partial class GroupPanel
 
     void ShowFolder(Group g)
     {
-        var header = Header(g.Name, ShowHome, "그룹 목록으로", () => Rename(g));
+        var header = Header(g.Name, ShowHome, "그룹 목록", () => Rename(g));
         var openBtn = Ui.Button(Ui.Glyph(Ui.GlyphFolder, 16, 1.6), 36, 36, 10, () => OpenFolder(g), "폴더 열기");
         openBtn.Margin = new Thickness(0, -6, -9, -6);
         DockPanel.SetDock(openBtn, Dock.Right);
@@ -34,7 +34,7 @@ partial class GroupPanel
         if (!Directory.Exists(g.FolderPath))
         {
             StopWatching();
-            var msg = Ui.Label("폴더를 찾을 수 없어요", 13, Ui.SubText);
+            var msg = Ui.Label("폴더를 찾을 수 없습니다.", 13, Ui.SubText);
             msg.HorizontalAlignment = HorizontalAlignment.Center;
             msg.Margin = new Thickness(0, 12, 0, 12);
             _root.Children.Add(msg);
@@ -51,7 +51,7 @@ partial class GroupPanel
         var items = FolderOps.List(g.FolderPath).Select(Launcher.FromPath).ToList();
         if (items.Count == 0)
         {
-            var empty = Ui.Label("여기로 파일을 끌어다 놓으세요", 13, Ui.SubText);
+            var empty = Ui.Label("파일을 여기로 끌어다 놓으십시오.", 13, Ui.SubText);
             empty.HorizontalAlignment = HorizontalAlignment.Center;
             empty.Margin = new Thickness(0, 16, 0, 16);
             _root.Children.Add(empty);
@@ -135,7 +135,7 @@ partial class GroupPanel
                         break;
                     case DropAction.Shortcut:
                         var lnk = Path.Combine(g.FolderPath, FolderOps.UniqueName(g.FolderPath, Path.GetFileNameWithoutExtension(p) + ".lnk"));
-                        if (!Launcher.CreateShortcut(lnk, p)) failed.Add($"{Path.GetFileName(p)}: 바로가기를 만들지 못했어요");
+                        if (!Launcher.CreateShortcut(lnk, p)) failed.Add($"{Path.GetFileName(p)}: 바로 가기를 만들 수 없습니다.");
                         break;
                 }
             }
@@ -160,8 +160,8 @@ partial class GroupPanel
     {
         var first = _pending[0];
         var question = _pending.Count == 1
-            ? $"{Path.GetFileName(first.TrimEnd('\\'))}을(를) '{g.Name}' 폴더에 넣을까요?"
-            : $"{_pending.Count}개 항목을 '{g.Name}' 폴더에 넣을까요?";
+            ? $"{Path.GetFileName(first.TrimEnd('\\'))}을(를) '{g.Name}' 폴더에 추가하시겠습니까?"
+            : $"{_pending.Count}개 항목을 '{g.Name}' 폴더에 추가하시겠습니까?";
 
         var sp = new StackPanel { Margin = new Thickness(12) };
         var q = Ui.Label(question, 13, Ui.Text);
@@ -169,13 +169,13 @@ partial class GroupPanel
         q.TextTrimming = TextTrimming.None;
         q.Margin = new Thickness(0, 0, 0, 4);
         sp.Children.Add(q);
-        var from = Ui.Label("지금 위치: " + FolderOps.Trail(Path.GetDirectoryName(first.TrimEnd('\\')) ?? ""), 11, Ui.SubText);
+        var from = Ui.Label("현재 위치:" + FolderOps.Trail(Path.GetDirectoryName(first.TrimEnd('\\')) ?? ""), 11, Ui.SubText);
         from.Margin = new Thickness(0, 0, 0, 10);
         sp.Children.Add(from);
 
         var always = new CheckBox
         {
-            Content = Ui.Label("다음부터 묻지 않고 옮기기", 11, Ui.SubText),
+            Content = Ui.Label("다음부터 묻지 않고 이동", 11, Ui.SubText),
             VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 10, 0, 0),
         };
         void Do(TransferMode mode)
@@ -191,8 +191,8 @@ partial class GroupPanel
         }
 
         var buttons = new UniformGrid { Columns = 3, Margin = new Thickness(-3, 0, -3, 0) };
-        var move = Ui.Pill("옮기기", true, () => Do(TransferMode.Move));
-        var copy = Ui.Pill("복사하기", false, () => Do(TransferMode.Copy));
+        var move = Ui.Pill("이동", true, () => Do(TransferMode.Move));
+        var copy = Ui.Pill("복사", false, () => Do(TransferMode.Copy));
         var cancel = Ui.Pill("취소", false, () => { _pending = null; ShowGroup(g); });
         foreach (var b in new[] { move, copy, cancel })
         {
@@ -229,9 +229,9 @@ partial class GroupPanel
             if (mode == TransferMode.Move)
             {
                 var entries = App.Undo.Entries.Take(done.Count).ToList(); // 최신 기록이 앞에 있다
-                ShowToast($"{what}을(를) 옮겼어요", "되돌리기", () => UndoMoves(g, entries));
+                ShowToast($"{what}을(를) 이동했습니다.", "실행 취소", () => UndoMoves(g, entries));
             }
-            else ShowToast($"{what}을(를) 복사했어요", null, null);
+            else ShowToast($"{what}을(를) 복사했습니다.", null, null);
         }
         ShowGroup(g);
         ReportFailures(failed);
@@ -251,7 +251,7 @@ partial class GroupPanel
 
     static void ReportFailures(List<string> failed)
     {
-        if (failed.Count > 0) Dlg.Info("이 항목은 처리하지 못했어요. 원본은 그대로 있어요.\n\n" + string.Join("\n", failed));
+        if (failed.Count > 0) Dlg.Info("다음 항목을 처리할 수 없습니다. 원본은 변경되지 않았습니다.\n\n" + string.Join("\n", failed));
     }
 
     // ───────── 알림 줄 ─────────

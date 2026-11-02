@@ -34,7 +34,7 @@ static class App
     {
         if (TestMode) P = new Paths(TestDataDir);
         P.EnsureDirs();
-        if (File.Exists(P.FlagFile)) Log("지난번에 정상적으로 끝나지 않았어요.");
+        if (File.Exists(P.FlagFile)) Log("이전 실행이 정상적으로 종료되지 않았습니다.");
         File.WriteAllText(P.FlagFile, DateTime.Now.ToString("s"));
 
         Cfg = Store.Load(P);
@@ -44,7 +44,7 @@ static class App
 
         _msgWindow = new HwndSource(new HwndSourceParameters("GroupBy.Msg") { Width = 0, Height = 0, WindowStyle = 0 });
         _msgWindow.AddHook(WndProc);
-        if (!Native.RegisterEmergencyKey(_msgWindow.Handle)) Log("Ctrl+Alt+Q를 등록하지 못했어요 (다른 프로그램이 사용 중).");
+        if (!Native.RegisterEmergencyKey(_msgWindow.Handle)) Log("Ctrl+Alt+Q를 등록할 수 없습니다. 다른 프로그램에서 사용 중입니다.");
 
         _cts = new CancellationTokenSource();
         _ = Task.Run(() => PipeLoop(_cts.Token));
@@ -139,7 +139,7 @@ static class App
     static void AskImsImport()
     {
         if (TestMode || Cfg.ImsImportDone || !File.Exists(ImsImport.DefaultPath)) return;
-        var answer = MessageBox.Show("ImS에서 쓰던 그룹을 GroupBy로 가져올까요?\nImS 설정은 바뀌지 않아요.", "GroupBy", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        var answer = MessageBox.Show("ImS 그룹을 가져오시겠습니까?\nImS 설정은 변경되지 않습니다.", "GroupBy", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (answer == MessageBoxResult.Yes) ImportIms();
         Cfg.ImsImportDone = true;
         Save();

@@ -11,10 +11,10 @@ public record TransferResult(string Source, string Dest, bool Ok, string Error);
 /// <summary>폴더 그룹의 실제 파일 작업. 덮어쓰지 않고, 실패하면 원본을 그대로 남긴다.</summary>
 public static class FolderOps
 {
-    public const string ErrInUse = "다른 프로그램이 사용 중이에요";
-    public const string ErrDenied = "권한이 없어요";
-    public const string ErrMissing = "원본을 찾을 수 없어요";
-    public const string ErrIntoItself = "폴더를 자기 안으로 옮길 수 없어요";
+    public const string ErrInUse = "다른 프로그램에서 사용 중입니다.";
+    public const string ErrDenied = "권한이 없습니다.";
+    public const string ErrMissing = "원본을 찾을 수 없습니다.";
+    public const string ErrIntoItself = "폴더를 자신의 하위 폴더로 이동할 수 없습니다.";
 
     /// <summary>테스트에서 다른 드라이브 이동 실패를 흉내 내려고 바꿀 수 있다.</summary>
     internal static Action<string, string> DirectoryMove = Directory.Move;

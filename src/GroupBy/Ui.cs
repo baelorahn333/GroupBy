@@ -110,6 +110,7 @@ static class Ui
             Background = primary ? Text : Faint, Cursor = Cursors.Hand,
             Child = Label(text, 14, primary ? Tint : Text, primary ? FontWeights.SemiBold : FontWeights.Normal),
         };
+        b.MouseLeftButtonDown += (s, e) => e.Handled = true; // 창 끌기가 버튼 클릭을 가로채지 않게
         ((TextBlock)b.Child).HorizontalAlignment = HorizontalAlignment.Center;
         b.MouseLeftButtonUp += (s, e) => { e.Handled = true; click?.Invoke(); };
         return b;

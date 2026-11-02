@@ -36,7 +36,7 @@ static class Program
             catch (Exception ex)
             {
                 App.Log(ex.ToString());
-                MessageBox.Show("GroupBy를 시작하지 못했어요.\n" + ex.Message, "GroupBy");
+                MessageBox.Show("GroupBy를 시작할 수 없습니다.\n" + ex.Message, "GroupBy");
                 app.Shutdown();
             }
         };

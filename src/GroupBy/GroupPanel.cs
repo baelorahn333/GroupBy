@@ -188,7 +188,7 @@ partial class GroupPanel : ThemedWindow
         App.Save();
         ShowHome();
         var what = items.Count == 1 ? items[0].Name : $"{items.Count}개 항목";
-        ShowToast($"{what}을(를) '{g.Name}'에 넣었어요", null, null);
+        ShowToast($"{what}을(를) '{g.Name}'에 추가했습니다.", null, null);
         _root.Children.Add(_toast);
     }
 
@@ -224,11 +224,11 @@ partial class GroupPanel : ThemedWindow
         ClearView(atHome: false, open: g);
         if (g.IsFolder) { ShowFolder(g); return; }
 
-        _root.Children.Add(Header(g.Name, ShowHome, "그룹 목록으로", () => Rename(g)));
+        _root.Children.Add(Header(g.Name, ShowHome, "그룹 목록", () => Rename(g)));
         var items = g.Items.ToList();
         if (items.Count == 0)
         {
-            var empty = Ui.Label("여기로 파일이나 사이트를 끌어다 놓으세요", 12, Ui.SubText);
+            var empty = Ui.Label("파일이나 사이트를 여기로 끌어다 놓으십시오.", 12, Ui.SubText);
             empty.HorizontalAlignment = HorizontalAlignment.Center;
             empty.Margin = new Thickness(0, 24, 0, 24);
             _root.Children.Add(empty);
@@ -256,7 +256,7 @@ partial class GroupPanel : ThemedWindow
         stack.Children.Add(name);
 
         bool exists = Launcher.Exists(it);
-        var tile = Ui.Button(stack, L.ItemWidth, L.ItemHeight, 12, () => Open(g, it), exists ? it.Target : "원본을 찾을 수 없어요");
+        var tile = Ui.Button(stack, L.ItemWidth, L.ItemHeight, 12, () => Open(g, it), exists ? it.Target : "원본을 찾을 수 없습니다.");
         if (!exists) tile.Opacity = 0.5;
         tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), ItemMenu(g, it)); };
 
@@ -329,7 +329,7 @@ partial class GroupPanel : ThemedWindow
     {
         if (!Launcher.Exists(it))
         {
-            if (!g.IsFolder && Dlg.Confirm("찾을 수 없어요", $"'{it.Name}'의 원본이 옮겨졌거나 지워졌어요.\n다시 연결할까요?", "다시 연결")) Reconnect(g, it);
+            if (!g.IsFolder && Dlg.Confirm("원본 없음", $"'{it.Name}'의 원본이 이동되었거나 삭제되었습니다.\n다시 연결하시겠습니까?", "다시 연결")) Reconnect(g, it);
             return;
         }
         Close();
@@ -376,9 +376,9 @@ partial class GroupPanel : ThemedWindow
     {
         HideToast();
         ClearView(atHome: false);
-        _root.Children.Add(Header("설정", ShowHome, "그룹 목록으로"));
+        _root.Children.Add(Header("설정", ShowHome, "그룹 목록"));
 
-        var quit = Ui.Label("GroupBy 끝내기", 13, Ui.Text);
+        var quit = Ui.Label("GroupBy 종료", 13, Ui.Text);
         quit.Margin = new Thickness(10, 0, 0, 0);
         var quitBtn = Ui.Button(quit, double.NaN, 44, 10, () => Application.Current.Shutdown());
         quitBtn.Margin = new Thickness(-10, 0, -10, 0);
@@ -396,13 +396,13 @@ partial class GroupPanel : ThemedWindow
         if (g.IsFolder)
         {
             menu.Add(Mi.Line());
-            menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: "휴지통으로 보내요"));
+            menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: "휴지통으로 이동합니다."));
             return menu;
         }
 
-        menu.Add(Mi.Of("이름 바꾸기", () =>
+        menu.Add(Mi.Of("이름 변경", () =>
         {
-            var n = Dlg.Input("이름 바꾸기", it.Name);
+            var n = Dlg.Input("이름 변경", it.Name);
             if (n == null) return;
             it.Name = n;
             App.Save();
@@ -410,7 +410,7 @@ partial class GroupPanel : ThemedWindow
         }));
         var others = Cfg.Groups.Where(x => x != g && !x.IsFolder).ToList();
         if (others.Count > 0)
-            menu.Add(Mi.Group("다른 그룹으로 옮기기", others.Select(o => Mi.Of(o.Name, () =>
+            menu.Add(Mi.Group("다른 그룹으로 이동", others.Select(o => Mi.Of(o.Name, () =>
             {
                 g.Items.Remove(it);
                 o.Items.Add(it);
@@ -418,15 +418,15 @@ partial class GroupPanel : ThemedWindow
                 ShowGroup(g);
             })).ToList()));
         menu.Add(Mi.Line());
-        menu.Add(Mi.Of("그룹에서 빼기", () =>
+        menu.Add(Mi.Of("그룹에서 제거", () =>
         {
             g.Items.Remove(it);
             App.Save();
             ShowGroup(g);
-        }, note: "원본 파일은 그대로 있어요"));
+        }, note: "원본 파일은 삭제되지 않습니다."));
         // 목록 그룹에서는 파일·폴더만 지울 수 있다 (프로그램 본체는 지우지 않는다)
         if (it.Kind is "file" or "folder" && Launcher.Exists(it))
-            menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: "원본을 휴지통으로 보내요"));
+            menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: "원본을 휴지통으로 이동합니다."));
         return menu;
     }
 
@@ -436,14 +436,14 @@ partial class GroupPanel : ThemedWindow
         bool isDir = Directory.Exists(it.Target);
         if (isDir && Launcher.IsProtectedFolder(it.Target))
         {
-            Dlg.Info($"'{it.Name}'은(는) 바탕화면·문서 같은 중요한 폴더라서 지울 수 없어요.");
+            Dlg.Info($"'{it.Name}'은(는) 보호된 폴더이므로 삭제할 수 없습니다.");
             return;
         }
         var what = isDir ? "폴더와 그 안의 파일을 모두" : "파일을";
-        if (!Dlg.Confirm("파일 삭제", $"'{it.Name}' {what} 휴지통으로 보낼까요?\n\n진짜 파일이 지워져요. 휴지통에서 되살릴 수 있어요.", "삭제")) return;
+        if (!Dlg.Confirm("파일 삭제", $"'{it.Name}' {what} 휴지통으로 이동하시겠습니까?\n\n실제 파일이 삭제됩니다. 휴지통에서 복원할 수 있습니다.", "삭제")) return;
 
         var error = Launcher.Recycle(it.Target);
-        if (error != null) { Dlg.Info($"삭제하지 못했어요. 파일은 그대로 있어요.\n{error}"); return; }
+        if (error != null) { Dlg.Info($"삭제할 수 없습니다. 파일은 변경되지 않았습니다.\n{error}"); return; }
         if (!g.IsFolder)
         {
             g.Items.Remove(it);
@@ -455,15 +455,15 @@ partial class GroupPanel : ThemedWindow
     List<Mi> GroupMenu(Group g) => new()
     {
         Mi.Of("열기", () => ShowGroup(g)),
-        Mi.Of("이름 바꾸기", () => Rename(g)),
+        Mi.Of("이름 변경", () => Rename(g)),
         Mi.Line(),
         Mi.Of("그룹 삭제", () => { if (g.IsFolder) DeleteFolderGroup(g); else DeleteListGroup(g); },
-            note: g.IsFolder ? "진짜 폴더와 연결된 그룹이에요" : "원본 파일은 지워지지 않아요"),
+            note: g.IsFolder ? "실제 폴더에 연결된 그룹입니다." : "원본 파일은 삭제되지 않습니다."),
     };
 
     void DeleteListGroup(Group g)
     {
-        if (!Dlg.Confirm("그룹 삭제", $"'{g.Name}' 그룹을 삭제할까요?\n원본 파일은 지워지지 않아요.", "삭제")) return;
+        if (!Dlg.Confirm("그룹 삭제", $"'{g.Name}' 그룹을 삭제하시겠습니까?\n원본 파일은 삭제되지 않습니다..", "삭제")) return;
         RemoveGroup(g);
     }
 
@@ -471,22 +471,22 @@ partial class GroupPanel : ThemedWindow
     void DeleteFolderGroup(Group g)
     {
         var count = FolderOps.List(g.FolderPath).Count;
-        var warning = $"⚠ 이 그룹은 진짜 폴더와 연결돼 있어요.\n{g.FolderPath}\n항목 {count}개\n\n"
-                    + "• 연결만 끊기: 그룹만 없어지고 폴더와 파일은 그대로 있어요.\n"
-                    + "• 폴더까지 삭제: 폴더와 그 안의 파일을 모두 휴지통으로 보내요.";
+        var warning = $"⚠ 경고: 이 그룹은 실제 폴더에 연결되어 있습니다.\n{g.FolderPath}\n항목 {count}개\n\n"
+                    + "• 연결 해제: 그룹만 삭제되며 폴더와 파일은 유지됩니다.\n"
+                    + "• 폴더 삭제: 폴더와 포함된 파일을 모두 휴지통으로 이동합니다.";
         bool canDelete = Directory.Exists(g.FolderPath) && !Launcher.IsProtectedFolder(g.FolderPath);
         if (!canDelete && Directory.Exists(g.FolderPath))
-            warning += "\n\n이 폴더는 바탕화면·문서 같은 중요한 폴더라서 지울 수 없어요.";
+            warning += "\n\n이 폴더는 보호된 폴더이므로 삭제할 수 없습니다.";
 
-        var options = canDelete ? new[] { "취소", "폴더까지 삭제", "연결만 끊기" } : new[] { "취소", "연결만 끊기" };
+        var options = canDelete ? new[] { "취소", "폴더 삭제", "연결 해제" } : new[] { "취소", "연결 해제" };
         var pick = Dlg.Choose("폴더 그룹 삭제", warning, options);
         if (pick <= 0) return;
 
         if (canDelete && pick == 1)
         {
-            if (!Dlg.Confirm("정말 삭제할까요?", $"'{g.Name}' 폴더의 항목 {count}개를 모두 휴지통으로 보내요.", "폴더까지 삭제")) return;
+            if (!Dlg.Confirm("삭제 확인", $"'{g.Name}' 폴더의 항목 {count}개를 모두 휴지통으로 이동합니다. 계속하시겠습니까?", "폴더 삭제")) return;
             var error = Launcher.Recycle(g.FolderPath);
-            if (error != null) { Dlg.Info($"삭제하지 못했어요. 그룹과 파일은 그대로 있어요.\n{error}"); return; }
+            if (error != null) { Dlg.Info($"삭제할 수 없습니다. 그룹과 파일은 변경되지 않았습니다.\n{error}"); return; }
         }
         RemoveGroup(g);
     }
@@ -543,7 +543,7 @@ partial class GroupPanel : ThemedWindow
         if (onTitle != null)
         {
             t.Cursor = Cursors.IBeam;
-            t.ToolTip = "눌러서 이름 바꾸기";
+            t.ToolTip = "클릭하여 이름 변경";
             t.MouseLeftButtonUp += (s, e) => onTitle();
         }
         header.Children.Add(t);

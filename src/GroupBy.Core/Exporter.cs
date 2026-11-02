@@ -8,7 +8,7 @@ public record ExportReport(string Output, List<(string Target, string Reason)> F
 /// <summary>목록 그룹을 폴더나 zip으로 내보낸다. 원본은 복사만 하고 건드리지 않는다.</summary>
 public static class Exporter
 {
-    public const string ErrApp = "프로그램은 내보내지 않아요";
+    public const string ErrApp = "프로그램은 내보낼 수 없습니다.";
 
     public static ExportReport ToFolder(Group g, string parentDir)
     {

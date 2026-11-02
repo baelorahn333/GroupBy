@@ -82,7 +82,7 @@ public class FolderOpsTests : IDisposable
         {
             var r = FolderOps.Transfer(f, Dst, TransferMode.Move, null);
             Assert.False(r.Ok);
-            Assert.Equal("다른 프로그램이 사용 중이에요", r.Error);
+            Assert.Equal("다른 프로그램에서 사용 중입니다.", r.Error);
         }
         Assert.True(File.Exists(f));
         Assert.Empty(Directory.GetFileSystemEntries(Dst));
@@ -93,7 +93,7 @@ public class FolderOpsTests : IDisposable
     {
         var r = FolderOps.Transfer(Path.Combine(Src, "none.mp4"), Dst, TransferMode.Move, null);
         Assert.False(r.Ok);
-        Assert.Equal("원본을 찾을 수 없어요", r.Error);
+        Assert.Equal("원본을 찾을 수 없습니다.", r.Error);
     }
 
     [Fact]

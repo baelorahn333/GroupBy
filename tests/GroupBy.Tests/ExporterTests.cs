@@ -47,7 +47,7 @@ public class ExporterTests : IDisposable
     {
         var r = Exporter.ToFolder(G("g", new Item { Name = "없음", Target = @"C:\nope\x.txt", Kind = "file" }), Out);
         Assert.Single(r.Failed);
-        Assert.Equal("원본을 찾을 수 없어요", r.Failed[0].Reason);
+        Assert.Equal("원본을 찾을 수 없습니다.", r.Failed[0].Reason);
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public class ExporterTests : IDisposable
     {
         var exe = TempDir.Touch(Src, "tool.exe");
         var r = Exporter.ToFolder(G("g", new Item { Name = "tool", Target = exe, Kind = "app" }), Out);
-        Assert.Equal("프로그램은 내보내지 않아요", Assert.Single(r.Failed).Reason);
+        Assert.Equal("프로그램은 내보낼 수 없습니다.", Assert.Single(r.Failed).Reason);
     }
 
     [Fact]
