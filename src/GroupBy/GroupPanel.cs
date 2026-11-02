@@ -89,7 +89,7 @@ class GroupPanel : ThemedWindow
         _root.Children.Clear();
 
         var header = new DockPanel { Height = 24, Margin = new Thickness(0, 0, 0, Cfg.PanelPadding) };
-        var gear = Ui.Button(Ui.Glyph(Ui.GlyphGear, 18, 1.4), 36, 36, 10, ShowSettings, "설정");
+        var gear = Ui.Button(Ui.Glyph(Ui.GlyphGear, 18, 1.1), 36, 36, 10, ShowSettings, "설정");
         gear.Margin = new Thickness(0, -6, -9, -6); // 아이콘이 오른쪽 상자 끝과 나란하게
         DockPanel.SetDock(gear, Dock.Right);
         header.Children.Add(gear);
