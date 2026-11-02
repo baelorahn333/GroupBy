@@ -151,7 +151,51 @@ partial class GroupPanel : ThemedWindow
         var tile = Ui.Button(stack, L.BoxSize, L.TileHeight, 0, () => ShowGroup(g), g.IsFolder ? g.FolderPath : null);
         tile.Margin = new Thickness(0, 0, L.Gap, L.Gap);
         tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), GroupMenu(g)); };
+
+        // 그룹을 열지 않고 칸 위에 바로 끌어다 놓을 수 있다
+        tile.AllowDrop = true;
+        void Accept(object s, DragEventArgs e)
+        {
+            tile.Background = Ui.Hover;
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+        }
+        tile.DragEnter += Accept;
+        tile.DragOver += Accept;
+        tile.DragLeave += (s, e) => tile.Background = Brushes.Transparent;
+        tile.Drop += (s, e) =>
+        {
+            e.Handled = true;
+            tile.Background = Brushes.Transparent;
+            NoteDrop();
+            DropOnTile(g, e.Data);
+        };
         return tile;
+    }
+
+    void DropOnTile(Group g, IDataObject data)
+    {
+        if (g.IsFolder)
+        {
+            ShowGroup(g); // 옮길지 복사할지 그 폴더 화면에서 묻는다
+            DropOnFolder(g, data);
+            return;
+        }
+        var items = Launcher.FromDrop(data);
+        if (items.Count == 0) return;
+        g.Items.AddRange(items);
+        App.Save();
+        ShowHome();
+        var what = items.Count == 1 ? items[0].Name : $"{items.Count}개 항목";
+        ShowToast($"{what}을(를) '{g.Name}'에 넣었어요", null, null);
+        _root.Children.Add(_toast);
+    }
+
+    /// <summary>방금 놓았으니 패널을 앞으로 가져오고 닫지 않는다.</summary>
+    void NoteDrop()
+    {
+        _droppedAt = DateTime.Now;
+        Native.BringToFront(new System.Windows.Interop.WindowInteropHelper(this).Handle);
     }
 
     FrameworkElement NewGroupTile()
@@ -359,8 +403,7 @@ partial class GroupPanel : ThemedWindow
 
     void OnDrop(object sender, DragEventArgs e)
     {
-        _droppedAt = DateTime.Now;
-        Native.BringToFront(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+        NoteDrop();
         if (e.Data.GetDataPresent(DragFormat))
         {
             if (_open is { IsFolder: false }) MoveItem(_open, (int)e.Data.GetData(DragFormat), _open.Items.Count);
