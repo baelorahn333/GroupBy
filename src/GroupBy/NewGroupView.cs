@@ -45,8 +45,8 @@ partial class GroupPanel
         if (focusName) Dispatcher.BeginInvoke(new Action(() => { tb.Focus(); tb.SelectAll(); }));
 
         var kinds = new UniformGrid { Columns = 2, Margin = new Thickness(-4, 0, -4, 12) };
-        kinds.Children.Add(KindCard("목록 그룹", "프로그램, 사이트, 자주 여는 파일을 등록합니다. 원본 위치만 저장합니다.", Ui.GlyphGrid, !_newIsFolder, () => { _newIsFolder = false; ShowNewGroup(); }));
-        kinds.Children.Add(KindCard("폴더 그룹", "실제 폴더에 연결하여 파일을 한곳에 보관합니다.", Ui.GlyphFolder, _newIsFolder, () => { _newIsFolder = true; ShowNewGroup(); }));
+        kinds.Children.Add(KindCard("목록 그룹", "파일을 이동하지 않고 바로 가기만 모읍니다. 프로그램과 사이트도 등록할 수 있습니다.", Ui.GlyphGrid, !_newIsFolder, () => { _newIsFolder = false; ShowNewGroup(); }));
+        kinds.Children.Add(KindCard("폴더 그룹", "실제 폴더와 연결됩니다. 파일을 그 폴더로 이동하거나 복사하여 보관합니다.", Ui.GlyphFolder, _newIsFolder, () => { _newIsFolder = true; ShowNewGroup(); }));
         _root.Children.Add(kinds);
 
         TextBlock pathLabel = null;
