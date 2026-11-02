@@ -19,6 +19,10 @@ static class App
     /// <summary>프로그램이 끝나기 직전 (열린 창 닫기 등)</summary>
     public static event Action Closing;
 
+    static UndoLog _undo;
+    /// <summary>최근 옮기기 기록</summary>
+    public static UndoLog Undo => _undo ??= new UndoLog(P.UndoFile);
+
     static HwndSource _msgWindow;
     static CancellationTokenSource _cts;
 

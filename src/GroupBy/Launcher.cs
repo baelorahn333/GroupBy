@@ -98,6 +98,28 @@ static class Launcher
         return r;
     }
 
+    /// <summary>바로가기(.lnk)를 만든다. 실패하면 false.</summary>
+    public static bool CreateShortcut(string lnkPath, string target, string args = null, string icon = null)
+    {
+        try
+        {
+            dynamic sh = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
+            dynamic lnk = sh.CreateShortcut(lnkPath);
+            lnk.TargetPath = target;
+            if (args != null) lnk.Arguments = args;
+            if (icon != null) lnk.IconLocation = icon;
+            var dir = Path.GetDirectoryName(target);
+            if (!string.IsNullOrEmpty(dir)) lnk.WorkingDirectory = dir;
+            lnk.Save();
+            return true;
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or UnauthorizedAccessException)
+        {
+            App.Log("바로가기 만들기 실패: " + e.Message);
+            return false;
+        }
+    }
+
     public static Item FromPath(string p)
     {
         if (Directory.Exists(p))

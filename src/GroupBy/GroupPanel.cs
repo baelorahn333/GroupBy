@@ -9,20 +9,21 @@ using Microsoft.Win32;
 namespace GroupBy;
 
 /// <summary>작업표시줄 아이콘을 누르면 뜨는 패널: 그룹 목록 화면 ↔ 그룹 안 화면 (시안 Main).</summary>
-class GroupPanel : ThemedWindow
+partial class GroupPanel : ThemedWindow
 {
     const string DragFormat = "groupby-item";
 
     static GroupPanel _current;
+    DateTime _droppedAt = DateTime.MinValue;
     static DateTime _lastClosedAt = DateTime.MinValue;
 
     readonly double _anchorX; // 패널 가운데로 삼을 X (DIP)
     readonly StackPanel _root = new();
     Group _open; // null이면 그룹 목록 화면
-    bool _inSettings;
+    bool _atHome = true;
 
     static Config Cfg => App.Cfg;
-    static PanelLayout L => PanelLayout.For(Cfg.PanelWidth, Cfg.PanelPadding);
+    static PanelLayout L => PanelLayout.Default;
 
     /// <summary>작업표시줄 아이콘을 누를 때마다: 열려 있으면 닫고, 닫혀 있으면 연다.</summary>
     public static void Toggle(int px, int py)
@@ -40,7 +41,7 @@ class GroupPanel : ThemedWindow
     GroupPanel(double anchorX) : base(busy: false)
     {
         _anchorX = anchorX;
-        Width = Cfg.PanelWidth;
+        Width = PanelLayout.Width;
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = -10000; Top = -10000;
@@ -51,23 +52,45 @@ class GroupPanel : ThemedWindow
             Content = _root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             MaxHeight = SystemParameters.PrimaryScreenHeight * 0.75,
         };
-        _root.Margin = new Thickness(Cfg.PanelPadding);
+        _root.Margin = new Thickness(PanelLayout.Padding);
         Shell.Child = scroll;
 
         SizeChanged += (s, e) => Place();
-        Deactivated += (s, e) => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
-        {
-            if (Ui.Busy == 0 && !IsActive && IsVisible) Close();
-        }));
+        Deactivated += (s, e) => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CloseIfLeft));
         KeyDown += (s, e) =>
         {
-            if (e.Key == Key.Escape) { if (_open != null || _inSettings) ShowHome(); else Close(); }
+            if (e.Key == Key.Escape) { if (_atHome) Close(); else ShowHome(); }
         };
-        Closed += (s, e) => { _lastClosedAt = DateTime.Now; if (_current == this) _current = null; };
+        Closed += (s, e) =>
+        {
+            _lastClosedAt = DateTime.Now;
+            StopWatching();
+            _toastTimer?.Stop();
+            if (_current == this) _current = null;
+        };
         DragOver += OnDragOver;
         Drop += OnDrop;
 
         ShowHome();
+    }
+
+    /// <summary>
+    /// 다른 곳을 누르면 닫는다. 단, 마우스 버튼을 누르고 있으면 탐색기에서 파일을 끌어오는 중일 수 있으니
+    /// 버튼을 놓을 때까지 기다린다 (그사이 패널에 놓으면 닫지 않는다).
+    /// </summary>
+    void CloseIfLeft()
+    {
+        if (Ui.Busy != 0 || IsActive || !IsVisible) return;
+        if ((DateTime.Now - _droppedAt).TotalMilliseconds < 500) return;
+        if (!Native.LeftButtonDown()) { Close(); return; }
+        var wait = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromMilliseconds(100) };
+        wait.Tick += (s, e) =>
+        {
+            if (Native.LeftButtonDown()) return;
+            wait.Stop();
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(CloseIfLeft));
+        };
+        wait.Start();
     }
 
     void Place()
@@ -75,20 +98,18 @@ class GroupPanel : ThemedWindow
         var area = SystemParameters.WorkArea;
         double bottom = area.Bottom;
         if (Native.TaskbarRect() is { } tb && tb.Top > 0) bottom = Math.Min(bottom, tb.Top * Native.PixelToDip);
-        // 설정 화면에서 크기를 조절하는 동안은 왼쪽을 고정한다 (막대가 마우스에서 밀려나지 않게)
-        if (!_inSettings || Left < area.Left) Left = Math.Clamp(_anchorX - ActualWidth / 2, area.Left + 12, area.Right - ActualWidth - 12);
-        else if (Left + ActualWidth > area.Right - 12) Left = area.Right - ActualWidth - 12;
+        Left = Math.Clamp(_anchorX - ActualWidth / 2, area.Left + 12, area.Right - ActualWidth - 12);
         Top = Math.Max(area.Top + 12, bottom - 12 - ActualHeight);
     }
 
     // ───────── 그룹 목록 화면 ─────────
     public void ShowHome()
     {
-        _open = null;
-        _inSettings = false;
-        _root.Children.Clear();
+        _pending = null;
+        HideToast();
+        ClearView(atHome: true);
 
-        var header = new DockPanel { Height = 24, Margin = new Thickness(0, 0, 0, Cfg.PanelPadding) };
+        var header = new DockPanel { Height = 24, Margin = new Thickness(0, 0, 0, PanelLayout.Padding) };
         var gear = Ui.Button(Ui.Glyph(Ui.GlyphGear, 18, 1.1), 36, 36, 10, ShowSettings, "설정");
         gear.Margin = new Thickness(0, -6, -9, -6); // 아이콘이 오른쪽 상자 끝과 나란하게
         DockPanel.SetDock(gear, Dock.Right);
@@ -100,7 +121,6 @@ class GroupPanel : ThemedWindow
         foreach (var g in Cfg.Groups) grid.Children.Add(GroupTile(g));
         grid.Children.Add(NewGroupTile());
         _root.Children.Add(grid);
-        Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(Place));
     }
 
     FrameworkElement GroupTile(Group g)
@@ -144,53 +164,35 @@ class GroupPanel : ThemedWindow
         label.HorizontalAlignment = HorizontalAlignment.Center;
         label.Margin = new Thickness(0, 8, 0, 0);
         stack.Children.Add(label);
-        var tile = Ui.Button(stack, L.BoxSize, L.TileHeight, 0, NewGroup, "새 그룹 만들기");
+        var tile = Ui.Button(stack, L.BoxSize, L.TileHeight, 0, StartNewGroup, "새 그룹 만들기");
         tile.Margin = new Thickness(0, 0, L.Gap, L.Gap);
         return tile;
-    }
-
-    void NewGroup()
-    {
-        var name = Dlg.Input("새 그룹 이름", "새 그룹");
-        if (name == null) return;
-        var g = new Group { Name = name };
-        Cfg.Groups.Add(g);
-        App.Save();
-        ShowGroup(g);
     }
 
     // ───────── 그룹 안 화면 ─────────
     public void ShowGroup(Group g)
     {
-        _open = g;
-        _inSettings = false;
-        _root.Children.Clear();
+        ClearView(atHome: false, open: g);
+        if (g.IsFolder) { ShowFolder(g); return; }
 
-        var header = new DockPanel { Height = 24, Margin = new Thickness(0, 0, 0, Cfg.PanelPadding) };
-        var back = Ui.Button(Ui.Glyph(Ui.GlyphBack, 18, 2), 36, 36, 10, ShowHome, "그룹 목록으로");
-        back.Margin = new Thickness(-9, -6, 0, -6); // 화살표가 왼쪽 끝과 나란하게
-        header.Children.Add(back);
-        var title = Ui.Label(g.Name, 16, Ui.Text, FontWeights.Medium);
-        title.Margin = new Thickness(0, 0, 0, 0);
-        title.Cursor = Cursors.IBeam;
-        title.ToolTip = "눌러서 이름 바꾸기";
-        title.MouseLeftButtonUp += (s, e) => Rename(g);
-        header.Children.Add(title);
-        _root.Children.Add(header);
-
-        var items = ItemsOf(g).ToList();
+        _root.Children.Add(Header(g.Name, ShowHome, "그룹 목록으로", () => Rename(g)));
+        var items = g.Items.ToList();
         if (items.Count == 0)
         {
-            var empty = Ui.Label("여기로 파일이나 사이트를 끌어다 놓으세요", 13, Ui.SubText);
+            var empty = Ui.Label("여기로 파일이나 사이트를 끌어다 놓으세요", 12, Ui.SubText);
             empty.HorizontalAlignment = HorizontalAlignment.Center;
             empty.Margin = new Thickness(0, 24, 0, 24);
             _root.Children.Add(empty);
             return;
         }
+        _root.Children.Add(ItemGrid(g, items));
+    }
 
+    FrameworkElement ItemGrid(Group g, List<Item> items)
+    {
         var wrap = new WrapPanel { Width = L.ItemWidth * 4, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-PanelLayout.ItemOverhang, 0, -PanelLayout.ItemOverhang, 0) };
         for (int i = 0; i < items.Count; i++) wrap.Children.Add(ItemTile(g, items[i], i));
-        _root.Children.Add(wrap);
+        return wrap;
     }
 
     FrameworkElement ItemTile(Group g, Item it, int index)
@@ -246,15 +248,11 @@ class GroupPanel : ThemedWindow
     void Reconnect(Group g, Item it)
     {
         string path = null;
-        if (it.Kind == "folder")
-        {
-            var d = new OpenFolderDialog { Title = it.Name + " 폴더 다시 연결" };
-            if (d.ShowDialog() == true) path = d.FolderName;
-        }
+        if (it.Kind == "folder") path = PickFolder(it.Name + " 폴더 다시 연결");
         else
         {
             var d = new OpenFileDialog { Title = it.Name + " 다시 연결" };
-            if (d.ShowDialog() == true) path = d.FileName;
+            if (Ui.Modal(d) == true) path = d.FileName;
         }
         if (path == null) return;
         Icons.Forget(it);
@@ -285,52 +283,15 @@ class GroupPanel : ThemedWindow
     // ───────── 설정 화면 ─────────
     void ShowSettings()
     {
-        _open = null;
-        _inSettings = true;
-        _root.Children.Clear();
-
-        var header = new DockPanel { Height = 24, Margin = new Thickness(0, 0, 0, Cfg.PanelPadding) };
-        var back = Ui.Button(Ui.Glyph(Ui.GlyphBack, 18, 2), 36, 36, 10, ShowHome, "그룹 목록으로");
-        back.Margin = new Thickness(-9, -6, 0, -6);
-        header.Children.Add(back);
-        var title = Ui.Label("설정", 16, Ui.Text, FontWeights.Medium);
-        header.Children.Add(title);
-        _root.Children.Add(header);
-
-        AddSlider("창 크기", Cfg.PanelWidth, PanelLayout.MinWidth, PanelLayout.MaxWidth, v =>
-        {
-            Cfg.PanelWidth = v;
-            Width = v;
-        });
-        AddSlider("그룹과 창 사이 여백", Cfg.PanelPadding, PanelLayout.MinPadding, PanelLayout.MaxPadding, v =>
-        {
-            Cfg.PanelPadding = v;
-            _root.Margin = new Thickness(v);
-            header.Margin = new Thickness(0, 0, 0, v);
-        });
-        _root.Children.Add(new Border { Height = 1, Background = Ui.Border, Margin = new Thickness(0, 4, 0, 8) });
+        HideToast();
+        ClearView(atHome: false);
+        _root.Children.Add(Header("설정", ShowHome, "그룹 목록으로"));
 
         var quit = Ui.Label("GroupBy 끝내기", 13, Ui.Text);
         quit.Margin = new Thickness(10, 0, 0, 0);
         var quitBtn = Ui.Button(quit, double.NaN, 44, 10, () => Application.Current.Shutdown());
         quitBtn.Margin = new Thickness(-10, 0, -10, 0);
         _root.Children.Add(quitBtn);
-    }
-
-    void AddSlider(string name, double value, double min, double max, Action<double> set)
-    {
-        var row = new DockPanel();
-        var number = Ui.Label(Math.Round(value).ToString(), 13, Ui.SubText);
-        DockPanel.SetDock(number, Dock.Right);
-        row.Children.Add(number);
-        row.Children.Add(Ui.Label(name, 13, Ui.Text));
-        _root.Children.Add(row);
-        _root.Children.Add(Ui.Slider(L.InnerWidth < 200 ? L.InnerWidth : 200, (value - min) / (max - min), v =>
-        {
-            var x = Math.Round(min + v * (max - min));
-            number.Text = x.ToString();
-            set(x);
-        }, App.Save));
     }
 
     // ───────── 메뉴 ─────────
@@ -388,18 +349,21 @@ class GroupPanel : ThemedWindow
     void OnDragOver(object sender, DragEventArgs e)
     {
         e.Effects = e.Data.GetDataPresent(DragFormat) ? DragDropEffects.Move
-                  : _open is { IsFolder: false } ? DragDropEffects.Copy : DragDropEffects.None;
+                  : _open != null ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
     }
 
     void OnDrop(object sender, DragEventArgs e)
     {
+        _droppedAt = DateTime.Now;
+        Native.BringToFront(new System.Windows.Interop.WindowInteropHelper(this).Handle);
         if (e.Data.GetDataPresent(DragFormat))
         {
-            if (_open != null) MoveItem(_open, (int)e.Data.GetData(DragFormat), _open.Items.Count);
+            if (_open is { IsFolder: false }) MoveItem(_open, (int)e.Data.GetData(DragFormat), _open.Items.Count);
             return;
         }
-        if (_open is not { IsFolder: false } g) return;
+        if (_open is not { } g) return;
+        if (g.IsFolder) { DropOnFolder(g, e.Data); return; }
         var items = Launcher.FromDrop(e.Data);
         if (items.Count == 0) return;
         g.Items.AddRange(items);
@@ -408,6 +372,41 @@ class GroupPanel : ThemedWindow
     }
 
     // ───────── 도우미 ─────────
+    /// <summary>화면을 비우고 지금 어느 화면인지 기록한다. 폴더 화면이 아니면 폴더 감시를 멈춘다.</summary>
+    void ClearView(bool atHome, Group open = null)
+    {
+        _atHome = atHome;
+        _open = open;
+        if (open is not { IsFolder: true }) StopWatching();
+        _root.Children.Clear();
+    }
+
+    /// <summary>뒤로 버튼 + 제목. onTitle을 주면 제목을 눌러 이름을 바꿀 수 있다.</summary>
+    static DockPanel Header(string title, Action back, string backTip, Action onTitle = null)
+    {
+        var header = new DockPanel { Height = 24, Margin = new Thickness(0, 0, 0, PanelLayout.Padding) };
+        var backBtn = Ui.Button(Ui.Glyph(Ui.GlyphBack, 18, 2), 36, 36, 10, back, backTip);
+        backBtn.Margin = new Thickness(-9, -6, 0, -6); // 화살표가 왼쪽 끝과 나란하게
+        header.Children.Add(backBtn);
+        var t = Ui.Label(title, 16, Ui.Text, FontWeights.Medium);
+        if (onTitle != null)
+        {
+            t.Cursor = Cursors.IBeam;
+            t.ToolTip = "눌러서 이름 바꾸기";
+            t.MouseLeftButtonUp += (s, e) => onTitle();
+        }
+        header.Children.Add(t);
+        return header;
+    }
+
+    string PickFolder(string title)
+    {
+        var d = new OpenFolderDialog { Title = title };
+        var path = Ui.Modal(d) == true ? d.FolderName : null;
+        Activate();
+        return path;
+    }
+
     /// <summary>그룹의 항목. 폴더 그룹은 폴더를 직접 읽는다.</summary>
     static IEnumerable<Item> ItemsOf(Group g) =>
         g.IsFolder ? FolderOps.List(g.FolderPath).Select(Launcher.FromPath) : g.Items;

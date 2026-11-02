@@ -2,6 +2,9 @@ namespace GroupBy;
 
 public enum TransferMode { Move, Copy }
 
+/// <summary>폴더 그룹에 놓인 것의 처리: 건너뛰기 / 옮기기·복사 묻기 / 그대로 복사 / 바로가기 만들기</summary>
+public enum DropAction { Skip, Transfer, CopyAsIs, Shortcut }
+
 /// <summary>옮기기/복사 결과. Error는 사용자에게 그대로 보여 준다.</summary>
 public record TransferResult(string Source, string Dest, bool Ok, string Error);
 
@@ -34,6 +37,36 @@ public static class FolderOps
         var r = TransferAs(source, destFolder, Path.GetFileName(source.TrimEnd('\\', '/')), mode);
         if (r.Ok && mode == TransferMode.Move) log?.Add(new UndoEntry(source, r.Dest, DateTime.Now));
         return r;
+    }
+
+    /// <summary>폴더 그룹에 놓인 것을 어떻게 할지. 프로그램은 옮기면 망가지므로 바로가기만 만든다.</summary>
+    public static DropAction Classify(string path, string folder)
+    {
+        var src = Path.GetFullPath(path).TrimEnd('\\');
+        var dst = Path.GetFullPath(folder).TrimEnd('\\');
+        if (src.Equals(dst, StringComparison.OrdinalIgnoreCase)) return DropAction.Skip;
+        if (string.Equals(Path.GetDirectoryName(src), dst, StringComparison.OrdinalIgnoreCase)) return DropAction.Skip;
+        if (Directory.Exists(path)) return DropAction.Transfer;
+        return Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".exe" or ".msi" or ".bat" or ".cmd" => DropAction.Shortcut,
+            ".lnk" or ".url" => DropAction.CopyAsIs,
+            _ => DropAction.Transfer,
+        };
+    }
+
+    /// <summary>새 폴더 그룹의 기본 위치: 문서\GroupBy\그룹 이름 (이미 있으면 번호를 붙인다)</summary>
+    public static string NewGroupFolder(string documents, string groupName)
+    {
+        var parent = Path.Combine(documents, "GroupBy");
+        return Path.Combine(parent, UniqueName(parent, Exporter.SafeName(groupName)));
+    }
+
+    /// <summary>경로의 마지막 세 조각: OneDrive › 바탕 화면 › 영화</summary>
+    public static string Trail(string path)
+    {
+        var parts = path.Split('\\', StringSplitOptions.RemoveEmptyEntries);
+        return string.Join(" › ", parts.TakeLast(3));
     }
 
     /// <summary>바로 아래 항목. 숨김·시스템 제외, 폴더 먼저, 이름순.</summary>

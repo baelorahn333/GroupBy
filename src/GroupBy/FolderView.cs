@@ -1,0 +1,283 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Threading;
+
+namespace GroupBy;
+
+/// <summary>폴더 그룹 화면: 진짜 폴더 내용 보기, 파일 넣기(옮기기/복사), 되돌리기 (시안 FolderGroup).</summary>
+partial class GroupPanel
+{
+    FileSystemWatcher _watcher;
+    DispatcherTimer _refreshTimer;
+    List<string> _pending;  // 옮길지 복사할지 묻는 중인 파일들
+    Border _toast;
+    DispatcherTimer _toastTimer;
+
+    void ShowFolder(Group g)
+    {
+        var header = Header(g.Name, ShowHome, "그룹 목록으로", () => Rename(g));
+        var openBtn = Ui.Button(Ui.Glyph(Ui.GlyphFolder, 16, 1.6), 36, 36, 10, () => OpenFolder(g), "폴더 열기");
+        openBtn.Margin = new Thickness(0, -6, -9, -6);
+        DockPanel.SetDock(openBtn, Dock.Right);
+        header.Children.Insert(0, openBtn);
+        header.Margin = new Thickness(0, 0, 0, 4);
+        _root.Children.Add(header);
+
+        var trail = Ui.Label(FolderOps.Trail(g.FolderPath), 11, Ui.SubText);
+        trail.ToolTip = g.FolderPath;
+        trail.Margin = new Thickness(0, 0, 0, PanelLayout.Padding);
+        _root.Children.Add(trail);
+
+        if (!Directory.Exists(g.FolderPath))
+        {
+            StopWatching();
+            var msg = Ui.Label("폴더를 찾을 수 없어요", 13, Ui.SubText);
+            msg.HorizontalAlignment = HorizontalAlignment.Center;
+            msg.Margin = new Thickness(0, 12, 0, 12);
+            _root.Children.Add(msg);
+            _root.Children.Add(Ui.Pill("다시 연결", true, () =>
+            {
+                if (PickFolder(g.Name + " 폴더 다시 연결") is not { } p) return;
+                g.FolderPath = p;
+                App.Save();
+                ShowGroup(g);
+            }));
+            return;
+        }
+
+        var items = FolderOps.List(g.FolderPath).Select(Launcher.FromPath).ToList();
+        if (items.Count == 0)
+        {
+            var empty = Ui.Label("여기로 파일을 끌어다 놓으세요", 13, Ui.SubText);
+            empty.HorizontalAlignment = HorizontalAlignment.Center;
+            empty.Margin = new Thickness(0, 16, 0, 16);
+            _root.Children.Add(empty);
+        }
+        else
+        {
+            _root.Children.Add(ItemGrid(g, items));
+        }
+
+        if (_pending != null) _root.Children.Add(ConfirmCard(g));
+        if (_toast != null) _root.Children.Add(_toast);
+        Watch(g);
+    }
+
+    static void OpenFolder(Group g)
+    {
+        if (Directory.Exists(g.FolderPath))
+            Process.Start(new ProcessStartInfo("explorer.exe", "\"" + g.FolderPath + "\"") { UseShellExecute = true });
+    }
+
+    // ───────── 폴더 감시 ─────────
+    void Watch(Group g)
+    {
+        if (_watcher != null && _watcher.Path == g.FolderPath) return;
+        StopWatching();
+        try
+        {
+            _watcher = new FileSystemWatcher(g.FolderPath)
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName,
+                EnableRaisingEvents = true,
+            };
+        }
+        catch (Exception e) when (e is IOException or ArgumentException)
+        {
+            App.Log("폴더 감시 실패: " + e.Message);
+            return;
+        }
+        void Changed(object s, FileSystemEventArgs e) => Dispatcher.BeginInvoke(new Action(ScheduleRefresh));
+        _watcher.Created += Changed;
+        _watcher.Deleted += Changed;
+        _watcher.Renamed += (s, e) => Changed(s, e);
+    }
+
+    void StopWatching()
+    {
+        _watcher?.Dispose();
+        _watcher = null;
+        _refreshTimer?.Stop();
+    }
+
+    /// <summary>바뀐 것을 잠깐 모았다가 한 번만 다시 그린다.</summary>
+    void ScheduleRefresh()
+    {
+        _refreshTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(300), DispatcherPriority.Background, (s, e) =>
+        {
+            _refreshTimer.Stop();
+            if (_open is { IsFolder: true } g && IsVisible) ShowGroup(g);
+        }, Dispatcher);
+        _refreshTimer.Stop();
+        _refreshTimer.Start();
+    }
+
+    // ───────── 파일 넣기 ─────────
+    void DropOnFolder(Group g, IDataObject data)
+    {
+        if (!Directory.Exists(g.FolderPath)) return;
+
+        if (data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] paths)
+        {
+            var toTransfer = new List<string>();
+            var failed = new List<string>();
+            foreach (var p in paths)
+            {
+                switch (FolderOps.Classify(p, g.FolderPath))
+                {
+                    case DropAction.Transfer: toTransfer.Add(p); break;
+                    case DropAction.CopyAsIs:
+                        var r = FolderOps.Transfer(p, g.FolderPath, TransferMode.Copy, null);
+                        if (!r.Ok) failed.Add($"{Path.GetFileName(p)}: {r.Error}");
+                        break;
+                    case DropAction.Shortcut:
+                        var lnk = Path.Combine(g.FolderPath, FolderOps.UniqueName(g.FolderPath, Path.GetFileNameWithoutExtension(p) + ".lnk"));
+                        if (!Launcher.CreateShortcut(lnk, p)) failed.Add($"{Path.GetFileName(p)}: 바로가기를 만들지 못했어요");
+                        break;
+                }
+            }
+            ReportFailures(failed);
+            if (toTransfer.Count == 0) return;
+            if (g.MoveWithoutAsking) { RunTransfer(g, toTransfer, TransferMode.Move); return; }
+            _pending = toTransfer;
+            ShowGroup(g);
+            return;
+        }
+
+        // 브라우저에서 끌어온 주소는 .url 파일로
+        foreach (var it in Launcher.FromDrop(data).Where(i => i.Kind == "url"))
+        {
+            var name = FolderOps.UniqueName(g.FolderPath, Exporter.SafeName(it.Name) + ".url");
+            try { File.WriteAllText(Path.Combine(g.FolderPath, name), $"[InternetShortcut]\r\nURL={it.Target}\r\n"); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ReportFailures(new() { $"{name}: {e.Message}" }); }
+        }
+    }
+
+    FrameworkElement ConfirmCard(Group g)
+    {
+        var first = _pending[0];
+        var question = _pending.Count == 1
+            ? $"{Path.GetFileName(first.TrimEnd('\\'))}을(를) '{g.Name}' 폴더에 넣을까요?"
+            : $"{_pending.Count}개 항목을 '{g.Name}' 폴더에 넣을까요?";
+
+        var sp = new StackPanel { Margin = new Thickness(12) };
+        var q = Ui.Label(question, 13, Ui.Text);
+        q.TextWrapping = TextWrapping.Wrap;
+        q.TextTrimming = TextTrimming.None;
+        q.Margin = new Thickness(0, 0, 0, 4);
+        sp.Children.Add(q);
+        var from = Ui.Label("지금 위치: " + FolderOps.Trail(Path.GetDirectoryName(first.TrimEnd('\\')) ?? ""), 11, Ui.SubText);
+        from.Margin = new Thickness(0, 0, 0, 10);
+        sp.Children.Add(from);
+
+        var always = new CheckBox
+        {
+            Content = Ui.Label("다음부터 묻지 않고 옮기기", 11, Ui.SubText),
+            VerticalContentAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 10, 0, 0),
+        };
+        void Do(TransferMode mode)
+        {
+            var list = _pending;
+            _pending = null;
+            if (always.IsChecked == true && mode == TransferMode.Move)
+            {
+                g.MoveWithoutAsking = true;
+                App.Save();
+            }
+            RunTransfer(g, list, mode);
+        }
+
+        var buttons = new UniformGrid { Columns = 3, Margin = new Thickness(-3, 0, -3, 0) };
+        var move = Ui.Pill("옮기기", true, () => Do(TransferMode.Move));
+        var copy = Ui.Pill("복사하기", false, () => Do(TransferMode.Copy));
+        var cancel = Ui.Pill("취소", false, () => { _pending = null; ShowGroup(g); });
+        foreach (var b in new[] { move, copy, cancel })
+        {
+            b.MinWidth = 0;
+            b.Padding = new Thickness(0);
+            b.Margin = new Thickness(3, 0, 3, 0);
+            buttons.Children.Add(b);
+        }
+        sp.Children.Add(buttons);
+        sp.Children.Add(always);
+
+        var card = new Border
+        {
+            CornerRadius = new CornerRadius(12), BorderBrush = Ui.Border, BorderThickness = new Thickness(1),
+            Background = Ui.Faint, Margin = new Thickness(0, 12, 0, 0), Child = sp,
+        };
+        return card;
+    }
+
+    void RunTransfer(Group g, List<string> paths, TransferMode mode)
+    {
+        var failed = new List<string>();
+        var done = new List<string>();
+        foreach (var p in paths)
+        {
+            var r = FolderOps.Transfer(p, g.FolderPath, mode, App.Undo);
+            if (r.Ok) done.Add(Path.GetFileName(p.TrimEnd('\\')));
+            else failed.Add($"{Path.GetFileName(p.TrimEnd('\\'))}: {r.Error}");
+        }
+
+        if (done.Count > 0)
+        {
+            var what = done.Count == 1 ? done[0] : $"{done.Count}개 항목";
+            if (mode == TransferMode.Move)
+            {
+                var entries = App.Undo.Entries.Take(done.Count).ToList(); // 최신 기록이 앞에 있다
+                ShowToast($"{what}을(를) 옮겼어요", "되돌리기", () => UndoMoves(g, entries));
+            }
+            else ShowToast($"{what}을(를) 복사했어요", null, null);
+        }
+        ShowGroup(g);
+        ReportFailures(failed);
+    }
+
+    void UndoMoves(Group g, List<UndoEntry> entries)
+    {
+        var failed = new List<string>();
+        foreach (var e in entries)
+        {
+            var r = App.Undo.Undo(e);
+            if (!r.Ok) failed.Add($"{Path.GetFileName(e.To)}: {r.Error}");
+        }
+        ShowGroup(g);
+        ReportFailures(failed);
+    }
+
+    static void ReportFailures(List<string> failed)
+    {
+        if (failed.Count > 0) Dlg.Info("이 항목은 처리하지 못했어요. 원본은 그대로 있어요.\n\n" + string.Join("\n", failed));
+    }
+
+    // ───────── 알림 줄 ─────────
+    void ShowToast(string text, string actionText, Action action)
+    {
+        HideToast();
+        var row = new DockPanel { Margin = new Thickness(12, 0, 6, 0) };
+        if (actionText != null)
+        {
+            var a = Ui.Label(actionText, 12, Ui.Text, FontWeights.Medium);
+            a.HorizontalAlignment = HorizontalAlignment.Center;
+            var btn = Ui.Button(a, 72, 32, 8, () => { HideToast(); action(); });
+            DockPanel.SetDock(btn, Dock.Right);
+            row.Children.Add(btn);
+        }
+        row.Children.Add(Ui.Label(text, 12, Ui.Text));
+
+        _toast = new Border { Height = 40, CornerRadius = new CornerRadius(10), Background = Ui.Faint, Margin = new Thickness(0, 12, 0, 0), Child = row };
+        _toastTimer = new DispatcherTimer(TimeSpan.FromSeconds(8), DispatcherPriority.Background, (s, e) => HideToast(), Dispatcher);
+        _toastTimer.Start();
+    }
+
+    void HideToast()
+    {
+        _toastTimer?.Stop();
+        if (_toast != null) _root.Children.Remove(_toast);
+        _toast = null;
+    }
+}
