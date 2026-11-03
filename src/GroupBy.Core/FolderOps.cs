@@ -114,8 +114,8 @@ public static class FolderOps
     public static TransferResult RenameFolder(string folder, string newName)
     {
         if (!Directory.Exists(folder)) return Fail(folder, ErrMissing);
-        var parent = Path.GetDirectoryName(folder.TrimEnd('\')) ?? "";
-        var current = Path.GetFileName(folder.TrimEnd('\'));
+        var parent = Path.GetDirectoryName(folder.TrimEnd('\\')) ?? "";
+        var current = Path.GetFileName(folder.TrimEnd('\\'));
         var safe = Exporter.SafeName(newName);
         if (safe == current) return new TransferResult(folder, folder, true, "");
         var name = string.Equals(safe, current, StringComparison.OrdinalIgnoreCase) ? safe : UniqueName(parent, safe);
