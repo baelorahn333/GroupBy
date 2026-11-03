@@ -163,6 +163,37 @@ static class Ui
             """);
     }
 
+    /// <summary>가로 스크롤 막대 모양: 좌우로 움직이는 막대 하나.</summary>
+    public static ControlTemplate RowScrollBarTemplate()
+    {
+        var color = ((SolidColorBrush)SubText).Color;
+        const string ns = "xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"";
+        return (ControlTemplate)System.Windows.Markup.XamlReader.Parse($"""
+            <ControlTemplate {ns} TargetType="ScrollBar">
+              <Grid Background="Transparent">
+                <Grid.Resources><ControlTemplate x:Key="p" TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></Grid.Resources>
+                <Track x:Name="PART_Track">
+                  <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageLeftCommand" Focusable="False" Template="{"{"}DynamicResource p{"}"}"/></Track.DecreaseRepeatButton>
+                  <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageRightCommand" Focusable="False" Template="{"{"}DynamicResource p{"}"}"/></Track.IncreaseRepeatButton>
+                  <Track.Thumb>
+                    <Thumb MinWidth="24" Focusable="False">
+                      <Thumb.Template>
+                        <ControlTemplate TargetType="Thumb">
+                          <Border x:Name="b" Height="6" CornerRadius="3" VerticalAlignment="Center" Background="{color}" Opacity="0.55"/>
+                          <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.85"/></Trigger>
+                            <Trigger Property="IsDragging" Value="True"><Setter TargetName="b" Property="Opacity" Value="1"/></Trigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Thumb.Template>
+                    </Thumb>
+                  </Track.Thumb>
+                </Track>
+              </Grid>
+            </ControlTemplate>
+            """);
+    }
+
     public static bool? Modal(Microsoft.Win32.CommonDialog d)
     {
         Busy++;

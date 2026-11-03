@@ -26,5 +26,9 @@ public record GridSize(int Columns, int Rows)
     public int ColumnsFor(int itemCount, int maxColumns) =>
         IsSingleRow ? Math.Clamp(itemCount, 2, Math.Max(2, maxColumns)) : Math.Min(Columns, maxColumns);
 
+    /// <summary>항목을 늘어놓을 열 수. 가로 한 줄은 창에 다 안 들어가도 한 줄에 모두 놓고 좌우로 스크롤한다.</summary>
+    public int LayoutColumns(int itemCount, int maxColumns) =>
+        IsSingleRow ? Math.Max(itemCount, ColumnsFor(itemCount, maxColumns)) : ColumnsFor(itemCount, maxColumns);
+
     public override string ToString() => IsSingleRow ? "가로 한 줄" : $"{Columns}×{Rows}";
 }

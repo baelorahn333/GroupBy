@@ -31,6 +31,7 @@ partial class GroupPanel : ThemedWindow
     bool _closed;
     int _itemColumns = 4;
     double _rowStep; // 휠 한 칸에 움직일 높이 (0이면 기본 스크롤)
+    double _columnStep; // 가로 한 줄 배열에서 휠 한 칸에 움직일 폭 (0이면 가로 스크롤 없음)
 
     static Config Cfg => App.Cfg;
     static PanelLayout L => PanelLayout.Default;
@@ -69,8 +70,15 @@ partial class GroupPanel : ThemedWindow
         var scrollArea = new Grid();
         scrollArea.Children.Add(_scroll);
         scrollArea.Children.Add(MakeScrollBar());
+        scrollArea.Children.Add(MakeRowScrollBar());
         scrollArea.PreviewMouseWheel += (s, e) =>
         {
+            if (_columnStep > 0 && _scroll.ScrollableWidth > 0.5) // 가로 한 줄은 휠 한 칸에 한 칸씩 옆으로
+            {
+                e.Handled = true;
+                _scroll.ScrollToHorizontalOffset(_scroll.HorizontalOffset - Math.Sign(e.Delta) * _columnStep);
+                return;
+            }
             if (_rowStep <= 0) return;
             e.Handled = true;
             _scroll.ScrollToVerticalOffset(_scroll.VerticalOffset - Math.Sign(e.Delta) * _rowStep); // 휠 한 칸에 한 행씩
@@ -138,6 +146,39 @@ partial class GroupPanel : ThemedWindow
             if (e.ScrollEventType == ScrollEventType.EndScroll) bar.Value = _scroll.VerticalOffset;
         };
         return bar;
+    }
+
+    /// <summary>가로 한 줄 배열이 넘칠 때 창 아래에 나타나는 가로 스크롤 막대.</summary>
+    ScrollBar MakeRowScrollBar()
+    {
+        var bar = new ScrollBar
+        {
+            Orientation = Orientation.Horizontal, Height = 11, VerticalAlignment = VerticalAlignment.Bottom,
+            Margin = new Thickness(PanelLayout.Padding, 0, PanelLayout.Padding, 2), Visibility = Visibility.Collapsed,
+            Template = Ui.RowScrollBarTemplate(),
+        };
+        _scroll.ScrollChanged += (s, e) =>
+        {
+            bar.Visibility = _scroll.ScrollableWidth > 0.5 ? Visibility.Visible : Visibility.Collapsed;
+            bar.Maximum = _scroll.ScrollableWidth;
+            bar.ViewportSize = _scroll.ViewportWidth;
+            bar.LargeChange = _columnStep > 0 ? _columnStep : _scroll.ViewportWidth;
+            bar.SmallChange = _columnStep > 0 ? _columnStep : 16;
+            if (Mouse.Captured is not Thumb) bar.Value = _scroll.HorizontalOffset;
+        };
+        bar.Scroll += (s, e) =>
+        {
+            _scroll.ScrollToHorizontalOffset(PanelLayout.SnapToRow(e.NewValue, _columnStep, _scroll.ScrollableWidth)); // 칸이 잘려 보이지 않게
+            if (e.ScrollEventType == ScrollEventType.EndScroll) bar.Value = _scroll.HorizontalOffset;
+        };
+        return bar;
+    }
+
+    /// <summary>가로 한 줄 배열: 넘치는 칸은 다음 줄로 보내지 않고 좌우로 스크롤한다.</summary>
+    void UseRowScroll(double columnStep)
+    {
+        _columnStep = columnStep;
+        _scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden;
     }
 
     /// <summary>
@@ -215,7 +256,9 @@ partial class GroupPanel : ThemedWindow
         SetWidth(Math.Max(NarrowestWidth, PanelLayout.GroupWidth(cols)));
         _scroll.MaxHeight = PanelLayout.GroupViewport(Cfg.GroupGrid.Rows, _scroll.MaxHeight);
         _rowStep = L.TileHeight + L.Gap;
-        var grid = new WrapPanel { Width = cols * (L.BoxSize + L.Gap), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
+        if (Cfg.GroupGrid.IsSingleRow) UseRowScroll(L.BoxSize + L.Gap);
+        int layoutCols = Cfg.GroupGrid.LayoutColumns(Cfg.Groups.Count, PanelLayout.MaxGroupColumns(area));
+        var grid = new WrapPanel { Width = layoutCols * (L.BoxSize + L.Gap), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
         foreach (var g in Cfg.Groups) grid.Children.Add(GroupTile(g));
         _groupGrid = grid;
 
@@ -355,10 +398,12 @@ partial class GroupPanel : ThemedWindow
     /// <summary>항목 배열에 맞춰 창 폭과 보이는 행 수를 정한다.</summary>
     void SizeForItems(int count)
     {
-        _itemColumns = Cfg.ItemGrid.ColumnsFor(count, PanelLayout.MaxItemColumns(SystemParameters.WorkArea.Width));
-        SetWidth(Math.Max(NarrowestWidth, PanelLayout.ItemsWidth(_itemColumns)));
+        var max = PanelLayout.MaxItemColumns(SystemParameters.WorkArea.Width);
+        _itemColumns = Cfg.ItemGrid.LayoutColumns(count, max);
+        SetWidth(Math.Max(NarrowestWidth, PanelLayout.ItemsWidth(Cfg.ItemGrid.ColumnsFor(count, max))));
         _scroll.MaxHeight = PanelLayout.ItemsViewport(Cfg.ItemGrid.Rows, _scroll.MaxHeight);
         _rowStep = L.ItemHeight;
+        if (Cfg.ItemGrid.IsSingleRow) UseRowScroll(L.ItemWidth);
     }
 
     FrameworkElement ItemGrid(Group g, List<Item> items)
@@ -886,7 +931,10 @@ partial class GroupPanel : ThemedWindow
         SetWidth(PanelLayout.Width);
         _scroll.MaxHeight = SystemParameters.PrimaryScreenHeight * 0.75;
         _scroll.ScrollToTop();
+        _scroll.ScrollToLeftEnd();
+        _scroll.HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled;
         _rowStep = 0;
+        _columnStep = 0;
     }
 
     /// <summary>뒤로 버튼 + 제목. onTitle을 주면 제목을 눌러 이름을 바꿀 수 있다.</summary>
