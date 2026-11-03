@@ -188,7 +188,8 @@ partial class GroupPanel : ThemedWindow
         _rowStep = L.TileHeight + L.Gap;
         var grid = new WrapPanel { Width = cols * (L.BoxSize + L.Gap), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
         foreach (var g in Cfg.Groups) grid.Children.Add(GroupTile(g));
-        
+        _groupGrid = grid;
+
         _root.Children.Add(grid);
     }
 
@@ -216,12 +217,23 @@ partial class GroupPanel : ThemedWindow
             : Ui.TileBox(L.BoxSize, L.BoxSize, Ui.S.TileRadius, minis));
         stack.Children.Add(label);
 
-        var tile = Ui.Button(stack, L.BoxSize, L.TileHeight, 0, null, g.IsFolder ? g.FolderPath : null);
+        // 끄는 동안 칸이 있던 자리는 점선 빈자리로 보인다
+        var slot = new System.Windows.Shapes.Rectangle
+        {
+            Width = L.BoxSize, Height = L.BoxSize, RadiusX = Ui.S.TileRadius, RadiusY = Ui.S.TileRadius,
+            Stroke = Ui.SubText, StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 3 },
+            VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Hidden,
+        };
+        var body = new Grid();
+        body.Children.Add(stack);
+        body.Children.Add(slot);
+
+        var tile = Ui.Button(body, L.BoxSize, L.TileHeight, 0, null, g.IsFolder ? g.FolderPath : null);
         Ui.OnDoubleClick(tile, () => ShowGroup(g));
         tile.Margin = new Thickness(0, 0, L.Gap, L.Gap);
         tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), GroupMenu(g)); };
 
-        // 칸을 끌어 다른 칸에 놓으면 순서가 바뀐다
+        // 칸을 끌면 다른 칸들이 비켜나 빈자리가 생기고, 놓으면 그 자리로 들어간다
         Point? down = null;
         tile.PreviewMouseLeftButtonDown += (s, e) => down = e.GetPosition(tile);
         tile.PreviewMouseLeftButtonUp += (s, e) => down = null;
@@ -231,16 +243,22 @@ partial class GroupPanel : ThemedWindow
             var p = e.GetPosition(tile);
             if (Math.Abs(p.X - d.X) < 6 && Math.Abs(p.Y - d.Y) < 6) return;
             down = null;
-            DragDrop.DoDragDrop(tile, new DataObject(GroupDragFormat, g.Id), DragDropEffects.Move);
+            StartGroupDrag(tile, stack, slot, g);
         };
 
         // 그룹을 열지 않고 칸 위에 바로 끌어다 놓을 수 있다
         tile.AllowDrop = true;
         void Accept(object s, DragEventArgs e)
         {
-            tile.Background = Ui.Hover;
-            e.Effects = e.Data.GetDataPresent(GroupDragFormat) ? DragDropEffects.Move : DragDropEffects.Copy;
             e.Handled = true;
+            if (e.Data.GetDataPresent(GroupDragFormat))
+            {
+                e.Effects = DragDropEffects.Move;
+                GroupDragOver(tile, g); // 순서 바꾸기는 칸을 밝히지 않는다 (밝아지면 안에 넣는 것처럼 보인다)
+                return;
+            }
+            tile.Background = Ui.Hover;
+            e.Effects = DragDropEffects.Copy;
         }
         tile.DragEnter += Accept;
         tile.DragOver += Accept;
@@ -250,18 +268,12 @@ partial class GroupPanel : ThemedWindow
             e.Handled = true;
             tile.Background = Brushes.Transparent;
             NoteDrop();
-            if (e.Data.GetDataPresent(GroupDragFormat)) { MoveGroup((string)e.Data.GetData(GroupDragFormat), g.Id); return; }
+            if (e.Data.GetDataPresent(GroupDragFormat)) { CommitGroupDrag(); return; }
             DropOnTile(g, e.Data);
         };
         return tile;
     }
 
-    void MoveGroup(string fromId, string toId)
-    {
-        if (!GroupOrder.Move(Cfg.Groups, fromId, toId)) return;
-        App.Save();
-        ShowHome();
-    }
 
     void DropOnTile(Group g, IDataObject data)
     {
@@ -813,9 +825,9 @@ partial class GroupPanel : ThemedWindow
     void OnDrop(object sender, DragEventArgs e)
     {
         NoteDrop();
-        if (e.Data.GetDataPresent(GroupDragFormat)) // 칸 사이 빈 곳에 놓으면 맨 뒤로
+        if (e.Data.GetDataPresent(GroupDragFormat)) // 칸 사이 빈 곳에 놓아도 지금 빈자리로 들어간다
         {
-            MoveGroup((string)e.Data.GetData(GroupDragFormat), null);
+            CommitGroupDrag();
             return;
         }
         if (e.Data.GetDataPresent(DragFormat))
