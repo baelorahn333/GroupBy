@@ -73,6 +73,11 @@ partial class GroupPanel : ThemedWindow
         };
         DragOver += OnDragOver;
         Drop += OnDrop;
+        MouseRightButtonUp += (s, e) =>
+        {
+            if (_open is { IsFolder: false } g)
+                PopupMenu.ShowAt(MouseDip(), new List<Mi> { Mi.Of("사이트 추가", () => AddSite(g)) });
+        };
 
         ShowHome();
     }
@@ -379,11 +384,35 @@ partial class GroupPanel : ThemedWindow
         ClearView(atHome: false);
         _root.Children.Add(Header("설정", ShowHome, "그룹 목록"));
 
-        var quit = Ui.Label("GroupBy 종료", 13, Ui.Text);
-        quit.Margin = new Thickness(10, 0, 0, 0);
-        var quitBtn = Ui.Button(quit, double.NaN, 44, 10, () => Application.Current.Shutdown());
-        quitBtn.Margin = new Thickness(-10, 0, -10, 0);
-        _root.Children.Add(quitBtn);
+        SettingRow("컴퓨터 시작 시 실행", Cfg.Autostart ? "켜짐" : "꺼짐", () =>
+        {
+            Cfg.Autostart = !Cfg.Autostart;
+            App.SetAutostart(Cfg.Autostart);
+            App.Save();
+            ShowSettings();
+        });
+        SettingRow("ImS 그룹 가져오기", null, () =>
+        {
+            if (!File.Exists(ImsImport.DefaultPath)) { Dlg.Info("ImS 설정 파일을 찾을 수 없습니다."); return; }
+            if (!Dlg.Confirm("ImS 그룹 가져오기", "ImS 그룹을 가져오시겠습니까?\nImS 설정은 변경되지 않습니다.", "가져오기")) return;
+            var count = App.ImportIms();
+            ShowHome();
+            ShowToast($"그룹 {count}개를 가져왔습니다.", null, null);
+            _root.Children.Add(_toast);
+        });
+        var recent = App.Undo.Entries.Take(10).ToList();
+        SettingRow("최근 이동 실행 취소", recent.Count == 0 ? "없음" : $"{recent.Count}건", () =>
+        {
+            if (recent.Count == 0) return;
+            PopupMenu.ShowAt(MouseDip(), recent.Select(e => Mi.Of(Path.GetFileName(e.To), () =>
+            {
+                var r = App.Undo.Undo(e);
+                if (!r.Ok) Dlg.Info("실행 취소할 수 없습니다.\n" + r.Error);
+                ShowSettings();
+            }, note: "원래 위치: " + FolderOps.Trail(Path.GetDirectoryName(e.From) ?? ""))).ToList());
+        });
+        _root.Children.Add(new Border { Height = 1, Background = Ui.Border, Margin = new Thickness(0, 4, 0, 4) });
+        SettingRow("GroupBy 종료", null, () => Application.Current.Shutdown());
     }
 
     // ───────── 메뉴 ─────────
@@ -396,11 +425,16 @@ partial class GroupPanel : ThemedWindow
         };
         if (g.IsFolder)
         {
+            if (it.Kind == "url") menu.Add(Mi.Of("작업 표시줄에 고정...", () => MakePinLink(it), note: "고정용 바로 가기를 만듭니다."));
             menu.Add(Mi.Line());
             menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: "휴지통으로 이동합니다."));
             return menu;
         }
 
+        if (it.Kind == "url")
+        {
+            menu.Add(Mi.Of("작업 표시줄에 고정...", () => MakePinLink(it), note: "고정용 바로 가기를 만듭니다."));
+        }
         menu.Add(Mi.Of("이름 변경", () =>
         {
             var n = Dlg.Input("이름 변경", it.Name);
@@ -454,10 +488,103 @@ partial class GroupPanel : ThemedWindow
         ShowGroup(g);
     }
 
-    List<Mi> GroupMenu(Group g) => new()
+    void SettingRow(string text, string value, Action click)
     {
-        Mi.Of("열기", () => ShowGroup(g)),
-        Mi.Of("이름 변경", () => Rename(g)),
+        var row = new DockPanel { Margin = new Thickness(10, 0, 10, 0), VerticalAlignment = VerticalAlignment.Center };
+        if (value != null)
+        {
+            var v = Ui.Label(value, 12, Ui.SubText);
+            DockPanel.SetDock(v, Dock.Right);
+            row.Children.Add(v);
+        }
+        row.Children.Add(Ui.Label(text, 13, Ui.Text));
+        var btn = Ui.Button(row, double.NaN, 44, 10, click);
+        btn.Margin = new Thickness(-10, 0, -10, 0);
+        _root.Children.Add(btn);
+    }
+
+    /// <summary>목록 그룹을 폴더나 zip으로 내보낸다. 원본은 복사만 한다.</summary>
+    async void Export(Group g, bool zip)
+    {
+        string dest;
+        if (zip)
+        {
+            var d = new SaveFileDialog { Title = "압축 파일 저장", FileName = Exporter.SafeName(g.Name) + ".zip", Filter = "압축 파일 (*.zip)|*.zip" };
+            if (Ui.Modal(d) != true) return;
+            dest = d.FileName;
+        }
+        else
+        {
+            dest = PickFolder("내보낼 위치 선택");
+            if (dest == null) return;
+        }
+
+        Ui.Busy++;
+        try
+        {
+            var report = await Task.Run(() => zip ? Exporter.ToZip(g, dest) : Exporter.ToFolder(g, dest));
+            ShowToast($"'{g.Name}' 그룹을 내보냈습니다.", null, null);
+            if (_toast != null && _toast.Parent == null) _root.Children.Add(_toast);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "/select,\"" + report.Output + "\"") { UseShellExecute = true });
+            ReportFailures(report.Failed.Select(f => $"{Path.GetFileName(f.Target)}: {f.Reason}").ToList());
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            Dlg.Info("내보낼 수 없습니다.\n" + e.Message);
+        }
+        finally { Ui.Busy--; }
+    }
+
+    /// <summary>주소를 입력해 사이트를 추가한다.</summary>
+    void AddSite(Group g)
+    {
+        var address = Dlg.Input("사이트 추가: 주소 입력", "https://");
+        if (address == null) return;
+        if (Launcher.FromUrl(address) is not { } it) { Dlg.Info("주소를 확인하십시오."); return; }
+        var name = Dlg.Input("사이트 이름", it.Name);
+        if (name != null) it.Name = name;
+        g.Items.Add(it);
+        App.Save();
+        ShowGroup(g);
+    }
+
+    /// <summary>사이트를 작업표시줄에 고정할 수 있게 바로 가기를 만들고 탐색기로 보여 준다. 고정은 사용자가 직접 한다.</summary>
+    void MakePinLink(Item it)
+    {
+        var exe = Launcher.DefaultBrowser();
+        if (exe == null) { Dlg.Info("기본 브라우저를 찾을 수 없습니다."); return; }
+        Directory.CreateDirectory(App.P.LinksDir);
+        var lnk = Path.Combine(App.P.LinksDir, FolderOps.UniqueName(App.P.LinksDir, Exporter.SafeName(it.Name) + ".lnk"));
+        var icon = Launcher.IconFileFor(it);
+        if (!Launcher.CreateShortcut(lnk, exe, SiteIcon.AppArgs(exe, it.Target) ?? it.Target, icon))
+        {
+            Dlg.Info("바로 가기를 만들 수 없습니다.");
+            return;
+        }
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "/select,\"" + lnk + "\"") { UseShellExecute = true });
+        Dlg.Info("탐색기에서 선택된 바로 가기를 마우스 오른쪽 단추로 클릭한 다음 [작업 표시줄에 고정]을 선택하십시오.\n메뉴에 없으면 [추가 옵션 표시]를 먼저 선택하십시오.", "작업 표시줄에 고정");
+    }
+
+    List<Mi> GroupMenu(Group g)
+    {
+        var menu = new List<Mi>
+        {
+            Mi.Of("열기", () => ShowGroup(g)),
+            Mi.Of("이름 변경", () => Rename(g)),
+        };
+        if (!g.IsFolder)
+        {
+            menu.Add(Mi.Of("사이트 추가", () => AddSite(g)));
+            menu.Add(Mi.Line());
+            menu.Add(Mi.Of("폴더로 내보내기", () => Export(g, zip: false), note: "파일을 새 폴더에 복사합니다."));
+            menu.Add(Mi.Of("압축 파일로 내보내기", () => Export(g, zip: true), note: "파일을 zip 하나로 묶습니다."));
+        }
+        menu.AddRange(GroupDeleteItems(g));
+        return menu;
+    }
+
+    IEnumerable<Mi> GroupDeleteItems(Group g) => new[]
+    {
         Mi.Line(),
         Mi.Of("그룹 삭제", () => { if (g.IsFolder) DeleteFolderGroup(g); else DeleteListGroup(g); },
             note: g.IsFolder ? "실제 폴더에 연결된 그룹입니다." : "원본 파일은 삭제되지 않습니다."),

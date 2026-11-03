@@ -106,6 +106,36 @@ static class Launcher
         Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.LocalApplicationData,
     }.Select(Environment.GetFolderPath).Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")).ToArray();
 
+    /// <summary>기본 브라우저 exe 경로. 찾지 못하면 null.</summary>
+    public static string DefaultBrowser()
+    {
+        using var choice = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice");
+        if (choice?.GetValue("ProgId") is not string progId) return null;
+        using var cmd = Microsoft.Win32.Registry.ClassesRoot.OpenSubKey(progId + @"\shell\open\command");
+        return cmd?.GetValue(null) is string c && SiteIcon.ExeFromCommand(c) is { } exe && File.Exists(exe) ? exe : null;
+    }
+
+    /// <summary>사이트 아이콘(PNG)을 바로 가기에 쓸 .ico로 만든다. 아이콘이 없으면 null.</summary>
+    public static string IconFileFor(Item it)
+    {
+        if (string.IsNullOrEmpty(it.IconPath) || !File.Exists(it.IconPath)) return null;
+        try
+        {
+            var ico = Path.ChangeExtension(it.IconPath, ".ico");
+            if (!File.Exists(ico))
+            {
+                if (Icons.LoadFile(it.IconPath) is not System.Windows.Media.Imaging.BitmapSource src) return null;
+                File.WriteAllBytes(ico, SiteIcon.IcoFromPng(File.ReadAllBytes(it.IconPath), src.PixelWidth, src.PixelHeight));
+            }
+            return ico;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            App.Log("아이콘 만들기 실패: " + e.Message);
+            return null;
+        }
+    }
+
     /// <summary>바탕화면·문서처럼 지우면 안 되는 폴더인가</summary>
     public static bool IsProtectedFolder(string path) => FolderOps.IsProtectedFolder(path, SpecialFolders);
 

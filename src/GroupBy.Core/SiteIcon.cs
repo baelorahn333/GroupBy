@@ -38,6 +38,36 @@ public static partial class SiteIcon
 
     public static Uri FallbackIcon(Uri page) => new($"{page.Scheme}://{page.Authority}/favicon.ico");
 
+    /// <summary>레지스트리의 브라우저 실행 명령에서 exe 경로만 꺼낸다. 없으면 null.</summary>
+    public static string? ExeFromCommand(string command)
+    {
+        var c = (command ?? "").Trim();
+        if (c.StartsWith('"'))
+        {
+            var end = c.IndexOf('"', 1);
+            return end > 1 ? c[1..end] : null;
+        }
+        var i = c.IndexOf(".exe", StringComparison.OrdinalIgnoreCase);
+        return i > 0 ? c[..(i + 4)] : null;
+    }
+
+    /// <summary>PNG를 바로 가기 아이콘으로 쓸 수 있는 ICO 파일 내용으로 감싼다 (윈도우 비스타 이후 지원 형식).</summary>
+    public static byte[] IcoFromPng(byte[] png, int width, int height)
+    {
+        using var ms = new MemoryStream();
+        using var w = new BinaryWriter(ms);
+        w.Write((short)0); w.Write((short)1); w.Write((short)1);  // 헤더: 아이콘 1개
+        w.Write((byte)(width >= 256 ? 0 : width));
+        w.Write((byte)(height >= 256 ? 0 : height));
+        w.Write((byte)0); w.Write((byte)0);                       // 색상 수, 예약
+        w.Write((short)1); w.Write((short)32);                    // 평면, 비트
+        w.Write(png.Length);
+        w.Write(22);                                              // 그림 위치 (헤더 6 + 항목 16)
+        w.Write(png);
+        w.Flush();
+        return ms.ToArray();
+    }
+
     /// <summary>.url 파일 내용에서 웹 주소를 읽는다. 없으면 null.</summary>
     public static string? UrlFromShortcut(string text)
     {

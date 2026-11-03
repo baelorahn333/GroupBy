@@ -146,3 +146,35 @@ public class UrlFileTests
         Assert.DoesNotContain("SourceFile", File.ReadAllText(p.ConfigFile));
     }
 }
+
+public class PinLinkTests
+{
+    [Theory]
+    [InlineData(@"""C:\Program Files\Google\Chrome\Application\chrome.exe"" --single-argument %1", @"C:\Program Files\Google\Chrome\Application\chrome.exe")]
+    [InlineData(@"C:\x\browser.exe -url %1", @"C:\x\browser.exe")]
+    [InlineData("", null)]
+    [InlineData("notepad", null)]
+    public void ExeFromCommand(string command, string? expected) =>
+        Assert.Equal(expected, SiteIcon.ExeFromCommand(command));
+
+    [Fact]
+    public void IcoFromPng_WrapsPngInIcoContainer()
+    {
+        var png = new byte[] { 1, 2, 3, 4, 5 };
+        var ico = SiteIcon.IcoFromPng(png, 32, 48);
+        Assert.Equal(new byte[] { 0, 0, 1, 0, 1, 0 }, ico[..6]);          // 헤더: 아이콘 1개
+        Assert.Equal(32, ico[6]);                                         // 폭
+        Assert.Equal(48, ico[7]);                                         // 높이
+        Assert.Equal(png.Length, BitConverter.ToInt32(ico, 14));          // 크기
+        Assert.Equal(22, BitConverter.ToInt32(ico, 18));                  // 위치
+        Assert.Equal(png, ico[22..]);
+    }
+
+    [Fact]
+    public void IcoFromPng_256IsWrittenAsZero()
+    {
+        var ico = SiteIcon.IcoFromPng(new byte[] { 9 }, 256, 300);
+        Assert.Equal(0, ico[6]);
+        Assert.Equal(0, ico[7]);
+    }
+}
