@@ -42,7 +42,7 @@ public static class FolderOps
     }
 
     /// <summary>폴더 그룹에 놓인 것을 어떻게 할지. 프로그램은 옮기면 망가지므로 바로가기만 만든다.</summary>
-    public static DropAction Classify(string path, string folder)
+    public static DropAction Classify(string path, string folder, IEnumerable<string>? desktops = null)
     {
         var src = Path.GetFullPath(path).TrimEnd('\\');
         var dst = Path.GetFullPath(folder).TrimEnd('\\');
@@ -52,7 +52,8 @@ public static class FolderOps
         return Path.GetExtension(path).ToLowerInvariant() switch
         {
             ".exe" or ".msi" or ".bat" or ".cmd" => DropAction.Shortcut,
-            ".lnk" or ".url" => DropAction.CopyAsIs,
+            // 바로 가기는 다른 곳의 것을 빼앗지 않고 복사하지만, 바탕화면에 있으면 바탕화면을 비우려고 옮긴다
+            ".lnk" or ".url" => desktops != null && Storage.IsOnDesktop(src, desktops) ? DropAction.Transfer : DropAction.CopyAsIs,
             _ => DropAction.Transfer,
         };
     }
@@ -100,6 +101,14 @@ public static class FolderOps
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return current; }
     }
 
+    /// <summary>parent 안에 새 폴더를 만든다. 같은 이름이 있으면 번호를 붙여 기존 폴더와 섞지 않는다.</summary>
+    public static string NewSubfolder(string parent, string name)
+    {
+        var path = Path.Combine(parent, UniqueName(parent, Exporter.SafeName(name)));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
     /// <summary>경로의 마지막 세 조각: OneDrive › 바탕 화면 › 영화</summary>
     public static string Trail(string path)
     {
@@ -122,7 +131,7 @@ public static class FolderOps
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Array.Empty<string>(); }
     }
 
-    internal static TransferResult TransferAs(string source, string destFolder, string desiredName, TransferMode mode)
+    public static TransferResult TransferAs(string source, string destFolder, string desiredName, TransferMode mode)
     {
         bool isDir = Directory.Exists(source);
         if (!isDir && !File.Exists(source)) return Fail(source, ErrMissing);

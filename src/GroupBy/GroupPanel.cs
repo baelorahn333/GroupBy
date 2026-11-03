@@ -13,6 +13,7 @@ namespace GroupBy;
 partial class GroupPanel : ThemedWindow
 {
     const string DragFormat = "groupby-item";
+    const string GroupDragFormat = "GroupBy.GroupOrder";
     const double NarrowestWidth = 240, EmptyWidth = 280; // 제목 줄이 들어갈 폭, 그룹이 없을 때 안내가 들어갈 폭
 
     static GroupPanel _current;
@@ -27,6 +28,8 @@ partial class GroupPanel : ThemedWindow
     readonly StackPanel _footer = new(); // 스크롤 밖: 확인 카드, 알림 줄
     Group _open; // null이면 그룹 목록 화면
     bool _atHome = true;
+    Group _expandedGroup; // 크게 보기 중인 그룹
+    const double ExpandedChromeHeight = 90; // 크게 보기에서 제목 줄과 아래 여백이 차지하는 높이
     bool _closed;
     int _itemColumns = 4;
     double _rowStep; // 휠 한 칸에 움직일 높이 (0이면 기본 스크롤)
@@ -60,12 +63,15 @@ partial class GroupPanel : ThemedWindow
         Left = -10000; Top = -10000;
         AllowDrop = true;
 
-        // 스크롤 막대는 숨기고 휠로만 움직인다 (칸 폭을 가리지 않게)
+        // 기본 스크롤 막대는 칸 폭을 차지하므로 숨기고, 오른쪽 여백 위에 얇은 막대를 따로 얹는다
         _scroll.Content = _root;
         _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
         _root.Margin = new Thickness(PanelLayout.Padding, 0, PanelLayout.Padding, 0);
         _scroll.Margin = new Thickness(0, 0, 0, PanelLayout.Padding); // 아래 여백은 스크롤 밖에 둔다 (다음 행이 잘려 보이지 않게)
-        _scroll.PreviewMouseWheel += (s, e) =>
+        var scrollArea = new Grid();
+        scrollArea.Children.Add(_scroll);
+        scrollArea.Children.Add(MakeScrollBar());
+        scrollArea.PreviewMouseWheel += (s, e) =>
         {
             if (_rowStep <= 0) return;
             e.Handled = true;
@@ -79,7 +85,7 @@ partial class GroupPanel : ThemedWindow
         var layout = new DockPanel();
         layout.Children.Add(_top);
         layout.Children.Add(_footer);
-        layout.Children.Add(_scroll);
+        layout.Children.Add(scrollArea);
         Shell.Child = layout;
 
         SizeChanged += (s, e) => Place();
@@ -102,11 +108,41 @@ partial class GroupPanel : ThemedWindow
         Drop += OnDrop;
         MouseRightButtonUp += (s, e) =>
         {
-            if (_open is { IsFolder: false } g)
-                PopupMenu.ShowAt(MouseDip(), new List<Mi> { Mi.Of("사이트 추가", () => AddSite(g)) });
+            if (_open is not { } g) return;
+            var menu = new List<Mi>();
+            if (g.IsFolder && Directory.Exists(g.FolderPath)) menu.Add(Mi.Of("폴더 추가", () => AddFolder(g)));
+            menu.Add(Mi.Of("사이트 추가", () => AddSite(g)));
+            PopupMenu.ShowAt(MouseDip(), menu);
         };
 
         ShowHome();
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ConvertListGroupsIfAny));
+    }
+
+    /// <summary>내용이 넘칠 때만 오른쪽에 나타나는 스크롤 막대. 끌거나 빈 곳을 눌러 움직인다.</summary>
+    ScrollBar MakeScrollBar()
+    {
+        var bar = new ScrollBar
+        {
+            Orientation = Orientation.Vertical, Width = 11, HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 0, 2, PanelLayout.Padding), Visibility = Visibility.Collapsed,
+            Template = Ui.ScrollBarTemplate(),
+        };
+        _scroll.ScrollChanged += (s, e) =>
+        {
+            bar.Visibility = _scroll.ScrollableHeight > 1 ? Visibility.Visible : Visibility.Collapsed; // 화면 배율로 생기는 1 미만의 차이는 넘친 것이 아니다
+            bar.Maximum = _scroll.ScrollableHeight;
+            bar.ViewportSize = _scroll.ViewportHeight;
+            bar.LargeChange = _rowStep > 0 ? _rowStep : _scroll.ViewportHeight;
+            bar.SmallChange = _rowStep > 0 ? _rowStep : 16;
+            if (Mouse.Captured is not Thumb) bar.Value = _scroll.VerticalOffset; // 끄는 동안에는 막대가 마우스를 부드럽게 따라간다
+        };
+        bar.Scroll += (s, e) =>
+        {
+            _scroll.ScrollToVerticalOffset(PanelLayout.SnapToRow(e.NewValue, _rowStep, _scroll.ScrollableHeight)); // 행이 잘려 보이지 않게
+            if (e.ScrollEventType == ScrollEventType.EndScroll) bar.Value = _scroll.VerticalOffset;
+        };
+        return bar;
     }
 
     /// <summary>
@@ -153,6 +189,7 @@ partial class GroupPanel : ThemedWindow
     // ───────── 그룹 목록 화면 ─────────
     public void ShowHome()
     {
+        _expandedGroup = null;
         _pending = null;
         HideToast();
         ClearView(atHome: true);
@@ -186,13 +223,14 @@ partial class GroupPanel : ThemedWindow
         _rowStep = L.TileHeight + L.Gap;
         var grid = new WrapPanel { Width = cols * (L.BoxSize + L.Gap), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
         foreach (var g in Cfg.Groups) grid.Children.Add(GroupTile(g));
-        
+        _groupGrid = grid;
+
         _root.Children.Add(grid);
     }
 
     FrameworkElement GroupTile(Group g)
     {
-        var pg = Cfg.PreviewGrid;
+        var pg = Cfg.PreviewOf(g);
         var (miniIcon, miniGap, _) = PanelLayout.PreviewSpacing(pg);
         var minis = new UniformGrid
         {
@@ -203,33 +241,63 @@ partial class GroupPanel : ThemedWindow
         foreach (var it in ItemsOf(g).Take(pg.Columns * pg.Rows))
             minis.Children.Add(new Border { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Child = Icons.Element(it, miniIcon) });
 
-        var name = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(-6, 8, -6, 0) };
-        if (g.IsFolder)
-        {
-            var folder = Ui.Glyph(Ui.GlyphFolder, 13, 2);
-            folder.Margin = new Thickness(0, 0, 5, 0);
-            name.Children.Add(folder);
-        }
         var label = Ui.Label(g.Name, 12, Ui.Text);
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        label.Margin = new Thickness(-6, 8, -6, 0);
         label.MaxWidth = L.BoxSize + L.Gap;
-        name.Children.Add(label);
 
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        stack.Children.Add(Ui.TileBox(L.BoxSize, L.BoxSize, Ui.S.TileRadius, minis));
-        stack.Children.Add(name);
+        if (Icons.Cover(g.CoverImage) is { } cover)
+        {
+            var brush = new ImageBrush(cover) { Stretch = Stretch.UniformToFill };
+            if (Covers.IsGif(g.CoverImage)) GifCover.Play(g.CoverImage, brush);
+            stack.Children.Add(new Border { Width = L.BoxSize, Height = L.BoxSize, CornerRadius = new CornerRadius(Ui.S.TileRadius), Background = brush });
+        }
+        else stack.Children.Add(Ui.TileBox(L.BoxSize, L.BoxSize, Ui.S.TileRadius, minis));
+        stack.Children.Add(label);
 
-        var tile = Ui.Button(stack, L.BoxSize, L.TileHeight, 0, null, g.IsFolder ? g.FolderPath : null);
+        // 끄는 동안 칸이 있던 자리는 점선 빈자리로 보인다
+        var slot = new System.Windows.Shapes.Rectangle
+        {
+            Width = L.BoxSize, Height = L.BoxSize, RadiusX = Ui.S.TileRadius, RadiusY = Ui.S.TileRadius,
+            Stroke = Ui.SubText, StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 3 },
+            VerticalAlignment = VerticalAlignment.Top, Visibility = Visibility.Hidden,
+        };
+        var body = new Grid();
+        body.Children.Add(stack);
+        body.Children.Add(slot);
+
+        var tile = Ui.Button(body, L.BoxSize, L.TileHeight, 0, null, g.IsFolder ? g.FolderPath : null);
         Ui.OnDoubleClick(tile, () => ShowGroup(g));
         tile.Margin = new Thickness(0, 0, L.Gap, L.Gap);
         tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), GroupMenu(g)); };
+
+        // 칸을 끌면 다른 칸들이 비켜나 빈자리가 생기고, 놓으면 그 자리로 들어간다
+        Point? down = null;
+        tile.PreviewMouseLeftButtonDown += (s, e) => down = e.GetPosition(tile);
+        tile.PreviewMouseLeftButtonUp += (s, e) => down = null;
+        tile.PreviewMouseMove += (s, e) =>
+        {
+            if (down is not { } d || e.LeftButton != MouseButtonState.Pressed) return;
+            var p = e.GetPosition(tile);
+            if (Math.Abs(p.X - d.X) < 6 && Math.Abs(p.Y - d.Y) < 6) return;
+            down = null;
+            StartGroupDrag(tile, stack, slot, g);
+        };
 
         // 그룹을 열지 않고 칸 위에 바로 끌어다 놓을 수 있다
         tile.AllowDrop = true;
         void Accept(object s, DragEventArgs e)
         {
+            e.Handled = true;
+            if (e.Data.GetDataPresent(GroupDragFormat))
+            {
+                e.Effects = DragDropEffects.Move;
+                GroupDragOver(tile, g); // 순서 바꾸기는 칸을 밝히지 않는다 (밝아지면 안에 넣는 것처럼 보인다)
+                return;
+            }
             tile.Background = Ui.Hover;
             e.Effects = DragDropEffects.Copy;
-            e.Handled = true;
         }
         tile.DragEnter += Accept;
         tile.DragOver += Accept;
@@ -239,10 +307,12 @@ partial class GroupPanel : ThemedWindow
             e.Handled = true;
             tile.Background = Brushes.Transparent;
             NoteDrop();
+            if (e.Data.GetDataPresent(GroupDragFormat)) { CommitGroupDrag(); return; }
             DropOnTile(g, e.Data);
         };
         return tile;
     }
+
 
     void DropOnTile(Group g, IDataObject data)
     {
@@ -295,10 +365,21 @@ partial class GroupPanel : ThemedWindow
     /// <summary>항목 배열에 맞춰 창 폭과 보이는 행 수를 정한다.</summary>
     void SizeForItems(int count)
     {
+        _rowStep = L.ItemHeight;
+        if (_expandedGroup == _open && _open != null)
+        {
+            // 크게 보기: 제목 줄과 위아래 여백을 뺀 화면 높이 안에서 아이콘이 다 보이게 한다
+            var area = SystemParameters.WorkArea;
+            var available = area.Height - PanelLayout.ScreenMargin * 2 - ExpandedChromeHeight;
+            var (columns, rows) = PanelLayout.ExpandedGrid(count, area.Width, available);
+            _itemColumns = columns;
+            SetWidth(Math.Max(NarrowestWidth, PanelLayout.ItemsWidth(columns)));
+            _scroll.MaxHeight = PanelLayout.ItemsViewport(rows, available);
+            return;
+        }
         _itemColumns = Cfg.ItemGrid.ColumnsFor(count, PanelLayout.MaxItemColumns(SystemParameters.WorkArea.Width));
         SetWidth(Math.Max(NarrowestWidth, PanelLayout.ItemsWidth(_itemColumns)));
         _scroll.MaxHeight = PanelLayout.ItemsViewport(Cfg.ItemGrid.Rows, _scroll.MaxHeight);
-        _rowStep = L.ItemHeight;
     }
 
     FrameworkElement ItemGrid(Group g, List<Item> items)
@@ -465,6 +546,7 @@ partial class GroupPanel : ThemedWindow
         SettingRow("아이콘 배열", Cfg.PreviewGrid.ToString(), () => ChooseGrid("아이콘 배열", Cfg.PreviewGrid, g => Cfg.PreviewGrid = g,
             new[] { new GridSize(2, 2), new GridSize(3, 3), new GridSize(4, 4) }, GridSize.MaxPreview));
         SettingRow("그룹을 열었을 때 아이콘 배열", Cfg.ItemGrid.ToString(), () => ChooseGrid("그룹을 열었을 때 아이콘 배열", Cfg.ItemGrid, g => Cfg.ItemGrid = g));
+        SettingRow("저장소", Cfg.StoragePath.Length > 0 ? FolderOps.Trail(Cfg.StoragePath) : "없음", () => { if (PickStorage() != null) ShowSettings(); });
         var recent = App.Undo.Entries.Take(10).ToList();
         SettingRow("최근 이동 실행 취소", recent.Count == 0 ? "없음" : $"{recent.Count}건", () =>
         {
@@ -488,6 +570,7 @@ partial class GroupPanel : ThemedWindow
         if (g.IsFolder)
         {
             if (it.Kind == "url") menu.Add(Mi.Of("작업 표시줄에 고정...", () => MakePinLink(it), note: "고정용 바로 가기를 만듭니다."));
+            menu.Add(Mi.Of("폴더 추가", () => AddFolder(g))); // 아이콘으로 꽉 찬 그룹에서도 쓸 수 있게
             menu.Add(Mi.Line());
             menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: "휴지통으로 이동합니다."));
             return menu;
@@ -551,16 +634,17 @@ partial class GroupPanel : ThemedWindow
     }
 
     /// <summary>배열 고르기: 자주 쓰는 배열 또는 직접 입력.</summary>
-    void ChooseGrid(string title, GridSize current, Action<GridSize> apply, GridSize[] presets = null, int maxSize = 0)
+    void ChooseGrid(string title, GridSize current, Action<GridSize> apply, GridSize[] presets = null, int maxSize = 0, Action after = null, Mi first = null)
     {
         void Set(GridSize g)
         {
             apply(g);
             App.Save();
-            ShowSettings();
+            (after ?? ShowSettings)();
         }
         var menu = (presets ?? new[] { GridSize.SingleRow, new GridSize(3, 3), new GridSize(4, 4), new GridSize(5, 5) })
             .Select(g => Mi.Of(g.ToString(), () => Set(g), check: g == current)).ToList();
+        if (first != null) menu.Insert(0, first);
         menu.Add(Mi.Line());
         menu.Add(Mi.Of("직접 입력...", () =>
         {
@@ -626,8 +710,16 @@ partial class GroupPanel : ThemedWindow
         if (Launcher.FromUrl(address) is not { } it) { Dlg.Info("주소를 확인하십시오."); return; }
         var name = Dlg.Input("사이트 이름", it.Name);
         if (name != null) it.Name = name;
-        g.Items.Add(it);
-        App.Save();
+        if (g.IsFolder)
+        {
+            try { Exporter.WriteUrlFile(it, g.FolderPath); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Dlg.Info("사이트를 추가할 수 없습니다.\n" + e.Message); return; }
+        }
+        else
+        {
+            g.Items.Add(it);
+            App.Save();
+        }
         ShowGroup(g);
     }
 
@@ -655,9 +747,16 @@ partial class GroupPanel : ThemedWindow
             Mi.Of("열기", () => ShowGroup(g)),
             Mi.Of("이름 변경", () => Rename(g)),
         };
+        if (g.IsFolder && Directory.Exists(g.FolderPath)) menu.Add(Mi.Of("폴더 추가", () => AddFolder(g)));
+        menu.Add(Mi.Of("사이트 추가", () => AddSite(g)));
+        menu.Add(Mi.Line());
+        menu.Add(Mi.Of("아이콘 배열", () => ChooseGroupPreview(g), note: Cfg.PreviewOf(g).ToString()));
+        menu.Add(Mi.Of("그룹 커버 추가...", () => PickCover(g), note: "사진이나 GIF를 그룹 칸에 표시합니다."));
+        if (g.CoverImage != null) menu.Add(Mi.Of("그룹 커버 제거", () => SetCover(g, null)));
+        if (g.IsFolder && Storage.IsOnDesktop(g.FolderPath, Launcher.Desktops) && Directory.Exists(g.FolderPath))
+            menu.Add(Mi.Of("저장소로 이동", () => MoveGroupToStorage(g), note: "폴더를 옮겨 바탕화면에서 없앱니다."));
         if (!g.IsFolder)
         {
-            menu.Add(Mi.Of("사이트 추가", () => AddSite(g)));
             menu.Add(Mi.Line());
             menu.Add(Mi.Of("폴더로 내보내기", () => Export(g, zip: false), note: "파일을 새 폴더에 복사합니다."));
             menu.Add(Mi.Of("압축 파일로 내보내기", () => Export(g, zip: true), note: "파일을 zip 하나로 묶습니다."));
@@ -684,19 +783,65 @@ partial class GroupPanel : ThemedWindow
         RemoveGroup(g);
     }
 
-    /// <summary>폴더 그룹 삭제: 진짜 파일이 걸린 일이라 경고하고, 연결만 끊을지 폴더까지 지울지 고르게 한다.</summary>
+    /// <summary>이 그룹의 칸 안 아이콘 배열을 고른다.</summary>
+    void ChooseGroupPreview(Group g) =>
+        ChooseGrid("아이콘 배열", Cfg.PreviewOf(g), x => g.PreviewGrid = x,
+            new[] { new GridSize(2, 2), new GridSize(3, 3), new GridSize(4, 4) }, GridSize.MaxPreview, ShowHome,
+            Mi.Of("전체 설정 사용", () => { g.PreviewGrid = null; App.Save(); ShowHome(); }, check: g.PreviewGrid == null));
+
+    /// <summary>사진이나 GIF를 골라 그룹 칸에 표시한다.</summary>
+    void PickCover(Group g)
+    {
+        var d = new OpenFileDialog { Title = "그룹 커버 선택", Filter = "사진 및 GIF|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.heic;*.ico|모든 파일|*.*" };
+        var path = Ui.Modal(d) == true ? d.FileName : null;
+        Activate();
+        if (path == null) return;
+        try
+        {
+            var cover = Covers.Install(path, App.P.CoversDir, g.Id);
+            if (Icons.Cover(cover) == null)
+            {
+                Covers.Remove(cover, App.P.CoversDir);
+                Dlg.Info("이 파일은 그룹 커버로 사용할 수 없습니다. 사진이나 GIF 파일을 선택하십시오.");
+                return;
+            }
+            SetCover(g, cover);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Dlg.Info("이 파일은 그룹 커버로 사용할 수 없습니다.\n" + e.Message); }
+    }
+
+    /// <summary>그룹 폴더 안에 새 폴더를 만든다.</summary>
+    void AddFolder(Group g)
+    {
+        var name = Dlg.Input("폴더 추가: 폴더 이름 입력", "새 폴더");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        try { FolderOps.NewSubfolder(g.FolderPath, name); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Dlg.Info("폴더를 만들 수 없습니다.\n" + e.Message); return; }
+        if (_open == g) ShowGroup(g);
+        else ShowHome();
+    }
+
+    void SetCover(Group g, string cover)
+    {
+        Covers.Remove(g.CoverImage, App.P.CoversDir);
+        g.CoverImage = cover;
+        App.Save();
+        ShowHome();
+    }
+
+    /// <summary>폴더 그룹 삭제: 진짜 파일이 걸린 일이라 경고하고, 그룹만 지울지 폴더까지 지울지 고르게 한다.</summary>
     void DeleteFolderGroup(Group g)
     {
         var count = FolderOps.List(g.FolderPath).Count;
         var warning = $"⚠ 경고: 이 그룹은 실제 폴더에 연결되어 있습니다.\n{g.FolderPath}\n항목 {count}개\n\n"
-                    + "• 연결 해제: 그룹만 삭제되며 폴더와 파일은 유지됩니다.\n"
+                    + "• 그룹 삭제: 그룹만 삭제되며 폴더와 파일은 유지됩니다.\n"
                     + "• 폴더 삭제: 폴더와 포함된 파일을 모두 휴지통으로 이동합니다.";
         bool canDelete = Directory.Exists(g.FolderPath) && !Launcher.IsProtectedFolder(g.FolderPath);
         if (!canDelete && Directory.Exists(g.FolderPath))
             warning += "\n\n이 폴더는 보호된 폴더이므로 삭제할 수 없습니다.";
 
-        var options = canDelete ? new[] { "취소", "폴더 삭제", "연결 해제" } : new[] { "취소", "연결 해제" };
-        var pick = Dlg.Choose("폴더 그룹 삭제", warning, options);
+        var options = canDelete ? new[] { "취소", "폴더 삭제", "그룹 삭제" } : new[] { "취소", "그룹 삭제" };
+        var pick = Dlg.Choose("그룹 삭제", warning, options);
         if (pick <= 0) return;
 
         if (canDelete && pick == 1)
@@ -710,6 +855,7 @@ partial class GroupPanel : ThemedWindow
 
     void RemoveGroup(Group g)
     {
+        Covers.Remove(g.CoverImage, App.P.CoversDir);
         Cfg.Groups.Remove(g);
         App.Save();
         ShowHome();
@@ -718,7 +864,7 @@ partial class GroupPanel : ThemedWindow
     // ───────── 끌어다 놓기 ─────────
     void OnDragOver(object sender, DragEventArgs e)
     {
-        bool ok = _open != null || e.Data.GetDataPresent(DragFormat)
+        bool ok = _open != null || e.Data.GetDataPresent(DragFormat) || e.Data.GetDataPresent(GroupDragFormat)
                || (_atHome && FolderGroups.ContainsFolder(DroppedPaths(e.Data))); // 그룹 칸 밖에 놓은 폴더 → 새 폴더 그룹
         e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
@@ -743,11 +889,20 @@ partial class GroupPanel : ThemedWindow
             _ => $"폴더 그룹 {added.Count}개를 추가했습니다.",
         };
         ShowToast(text, null, null);
+
+        // 바탕화면 폴더는 저장소로 옮겨 바탕화면에서 없앨지 묻는다
+        foreach (var g in added.Where(g => Storage.IsOnDesktop(g.FolderPath, Launcher.Desktops)))
+            MoveGroupToStorage(g);
     }
 
     void OnDrop(object sender, DragEventArgs e)
     {
         NoteDrop();
+        if (e.Data.GetDataPresent(GroupDragFormat)) // 칸 사이 빈 곳에 놓아도 지금 빈자리로 들어간다
+        {
+            CommitGroupDrag();
+            return;
+        }
         if (e.Data.GetDataPresent(DragFormat))
         {
             if (_open is { IsFolder: false }) MoveItem(_open, (int)e.Data.GetData(DragFormat), _open.Items.Count);

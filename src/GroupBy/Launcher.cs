@@ -191,6 +191,11 @@ static class Launcher
         }
     }
 
+    /// <summary>바탕화면 폴더들 (내 바탕화면, 공용 바탕화면). 시험 모드에서는 시험 폴더만.</summary>
+    public static string[] Desktops => App.TestMode
+        ? new[] { Path.Combine(App.P.Root, "desktop") }
+        : new[] { Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory) };
+
     /// <summary>바탕화면·문서처럼 지우면 안 되는 폴더인가</summary>
     public static bool IsProtectedFolder(string path) => FolderOps.IsProtectedFolder(path, SpecialFolders);
 

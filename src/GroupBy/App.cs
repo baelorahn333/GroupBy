@@ -38,6 +38,7 @@ static class App
         File.WriteAllText(P.FlagFile, DateTime.Now.ToString("s"));
 
         Cfg = Store.Load(P, out bool settingsBroken);
+        if (!settingsBroken) Covers.Cleanup(Cfg, P.CoversDir);
         ApplySkin();
         SystemEvents.UserPreferenceChanged += (s, e) => { if (e.Category == UserPreferenceCategory.General) ApplySkin(); };
         RemoveOldAutostart();

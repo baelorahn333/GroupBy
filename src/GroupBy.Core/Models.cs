@@ -24,6 +24,10 @@ public class Group
     public string FolderPath { get; set; } = "";
     /// <summary>폴더 그룹에 파일을 놓을 때 묻지 않고 옮기기</summary>
     public bool MoveWithoutAsking { get; set; }
+    /// <summary>이 그룹만의 칸 안 아이콘 배열. 없으면 전체 설정을 따른다.</summary>
+    public GridSize? PreviewGrid { get; set; }
+    /// <summary>그룹 칸에 대신 보여 줄 사진 (covers 폴더의 사본)</summary>
+    public string? CoverImage { get; set; }
 
     public bool IsFolder => Kind == "folder";
 }
@@ -39,5 +43,10 @@ public class Config
     public GridSize ItemGrid { get; set; } = new(4, 4);
     /// <summary>그룹 칸 안에 보이는 미리보기 아이콘 배열</summary>
     public GridSize PreviewGrid { get; set; } = new(2, 2);
+    /// <summary>그룹 폴더를 만드는 저장소. 비어 있으면 처음 그룹을 만들 때 묻는다.</summary>
+    public string StoragePath { get; set; } = "";
     public List<Group> Groups { get; set; } = new();
+
+    /// <summary>이 그룹의 칸 안 아이콘 배열</summary>
+    public GridSize PreviewOf(Group g) => g.PreviewGrid ?? PreviewGrid;
 }

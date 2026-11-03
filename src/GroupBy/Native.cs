@@ -90,6 +90,12 @@ static class Native
         return IntPtr.Zero;
     }
 
+    [DllImport("user32.dll", EntryPoint = "GetWindowLong")] static extern int GetExStyle(IntPtr h, int index);
+    [DllImport("user32.dll", EntryPoint = "SetWindowLong")] static extern int SetExStyle(IntPtr h, int index, int value);
+
+    /// <summary>마우스 입력을 받지 않고 아래 창으로 통과시킨다.</summary>
+    public static void MakeClickThrough(IntPtr h) => SetExStyle(h, -20 /*GWL_EXSTYLE*/, GetExStyle(h, -20) | 0x20 /*WS_EX_TRANSPARENT*/ | 0x80000 /*WS_EX_LAYERED*/);
+
     public static bool LeftButtonDown() => (GetAsyncKeyState(0x01) & 0x8000) != 0;
 
     /// <summary>화면 픽셀 → WPF 단위(DIP) 배율</summary>

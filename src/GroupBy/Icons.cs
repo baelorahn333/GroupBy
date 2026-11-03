@@ -136,6 +136,91 @@ static class Icons
         var img = new System.Windows.Controls.Image { Width = size, Height = size, Stretch = Stretch.Uniform, Source = Get(it) };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
         if (it.Kind == "url" && string.IsNullOrEmpty(it.IconPath)) LoadSiteIcon(it, img);
+        if (it.Kind == "file" && Covers.IsImage(it.Target)) LoadThumbnail(it.Target, img);
+        return img;
+    }
+
+    // ───────── 사진 미리보기 (바탕화면과 같은 윈도우 미리보기) ─────────
+    [ComImport, Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellItemImageFactory { [PreserveSig] int GetImage(ThumbSize size, int flags, out IntPtr bitmap); }
+
+    [StructLayout(LayoutKind.Sequential)] struct ThumbSize { public int X, Y; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct DibSection
+    {
+        public int BmType, Width, Height, WidthBytes;
+        public short Planes, BitsPixel;
+        public IntPtr Bits;
+        public int HeaderSize, HeaderWidth, HeaderHeight;
+        public short HeaderPlanes, HeaderBits;
+        public int Compression, SizeImage, XPels, YPels, ClrUsed, ClrImportant;
+        public int Mask1, Mask2, Mask3;
+        public IntPtr Section;
+        public int Offset;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, PreserveSig = true)]
+    static extern int SHCreateItemFromParsingName(string path, IntPtr bindContext, ref Guid iid, [MarshalAs(UnmanagedType.Interface)] out IShellItemImageFactory factory);
+    [DllImport("gdi32.dll")] static extern int GetObject(IntPtr h, int size, ref DibSection dib);
+    [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr h);
+
+    const int ThumbnailPixels = 96;
+    static readonly SemaphoreSlim ThumbnailSlots = new(4); // 사진이 많아도 컴퓨터가 느려지지 않게 넷씩만 만든다
+
+    /// <summary>파일 아이콘을 먼저 보여 주고, 미리보기가 준비되면 바꿔 끼운다.</summary>
+    static async void LoadThumbnail(string path, System.Windows.Controls.Image img)
+    {
+        var key = "t|" + path;
+        if (Cache.TryGetValue(key, out var hit)) { if (hit != null) img.Source = hit; return; }
+        await ThumbnailSlots.WaitAsync();
+        ImageSource thumb;
+        try { thumb = await Task.Run(() => Thumbnail(path, ThumbnailPixels)); }
+        finally { ThumbnailSlots.Release(); }
+        Cache[key] = thumb;
+        if (thumb != null) img.Source = thumb;
+    }
+
+    /// <summary>윈도우가 만든 미리보기 그림 (사진 방향도 맞춰 준다). 만들 수 없으면 null.</summary>
+    public static ImageSource Thumbnail(string path, int pixels)
+    {
+        IntPtr bitmap = IntPtr.Zero;
+        try
+        {
+            var iid = typeof(IShellItemImageFactory).GUID;
+            if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out var factory) != 0 || factory == null) return null;
+            if (factory.GetImage(new ThumbSize { X = pixels, Y = pixels }, 0x8 /*SIIGBF_THUMBNAILONLY*/, out bitmap) != 0) return null;
+
+            var dib = new DibSection();
+            if (GetObject(bitmap, Marshal.SizeOf<DibSection>(), ref dib) == 0 || dib.Bits == IntPtr.Zero || dib.BitsPixel != 32) return null;
+            var bytes = new byte[dib.WidthBytes * dib.Height];
+            Marshal.Copy(dib.Bits, bytes, 0, bytes.Length);
+            if (dib.HeaderHeight > 0) bytes = FlipRows(bytes, dib.WidthBytes, dib.Height); // 아래쪽 줄부터 저장된 그림
+            bool hasAlpha = false;
+            for (int i = 3; i < bytes.Length && !hasAlpha; i += 4) hasAlpha = bytes[i] != 0;
+            var src = BitmapSource.Create(dib.Width, dib.Height, 96, 96, hasAlpha ? PixelFormats.Pbgra32 : PixelFormats.Bgr32, null, bytes, dib.WidthBytes);
+            src.Freeze();
+            return src;
+        }
+        catch (Exception e) when (e is COMException or InvalidCastException or ArgumentException or OverflowException) { return null; }
+        finally { if (bitmap != IntPtr.Zero) DeleteObject(bitmap); }
+    }
+
+    static byte[] FlipRows(byte[] bytes, int stride, int rows)
+    {
+        var flipped = new byte[bytes.Length];
+        for (int y = 0; y < rows; y++) Buffer.BlockCopy(bytes, y * stride, flipped, (rows - 1 - y) * stride, stride);
+        return flipped;
+    }
+
+    /// <summary>그룹 칸에 채울 대표 사진. 없거나 읽을 수 없으면 null.</summary>
+    public static ImageSource Cover(string path)
+    {
+        if (string.IsNullOrEmpty(path) || !File.Exists(path)) return null;
+        var key = "c|" + path;
+        if (Cache.TryGetValue(key, out var hit)) return hit;
+        var img = Thumbnail(path, 256) ?? LoadFile(path);
+        Cache[key] = img;
         return img;
     }
 
