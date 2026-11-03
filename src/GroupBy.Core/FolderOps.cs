@@ -15,9 +15,11 @@ public static class FolderOps
     public const string ErrDenied = "권한이 없습니다.";
     public const string ErrMissing = "원본을 찾을 수 없습니다.";
     public const string ErrIntoItself = "폴더를 자신의 하위 폴더로 이동할 수 없습니다.";
+    public const string WarnSourceLeft = "복사는 완료되었으나 일부 원본을 삭제할 수 없습니다. 원본 폴더를 확인하십시오.";
 
     /// <summary>테스트에서 다른 드라이브 이동 실패를 흉내 내려고 바꿀 수 있다.</summary>
     internal static Action<string, string> DirectoryMove = Directory.Move;
+    internal static Action<string> DirectoryDelete = DeleteTree;
 
     /// <summary>folder 안에서 겹치지 않는 이름. a.mp4 → a (2).mp4 → a (3).mp4</summary>
     public static string UniqueName(string folder, string fileName)
@@ -116,12 +118,13 @@ public static class FolderOps
             Directory.CreateDirectory(destFolder);
             var dest = Path.Combine(destFolder, UniqueName(destFolder, desiredName));
 
-            var locked = AllFiles(source, isDir).FirstOrDefault(IsLocked);
-            if (locked != null) return Fail(source, ErrInUse);
+            // 옮길 때만 사용 중인지 본다. 복사는 열려 있는 파일도 대개 가능하다.
+            if (mode == TransferMode.Move && AllFiles(source, isDir).Any(IsLocked)) return Fail(source, ErrInUse);
 
-            if (isDir) MoveOrCopyDirectory(source, dest, mode);
+            bool sourceLeft = false;
+            if (isDir) sourceLeft = MoveOrCopyDirectory(source, dest, mode);
             else MoveOrCopyFile(source, dest, mode);
-            return new TransferResult(source, dest, true, "");
+            return new TransferResult(source, dest, true, sourceLeft ? WarnSourceLeft : "");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -135,21 +138,39 @@ public static class FolderOps
         File.Move(source, dest); // 드라이브가 달라도 .NET이 복사 후 삭제한다
     }
 
-    static void MoveOrCopyDirectory(string source, string dest, TransferMode mode)
+    /// <summary>복사 후 원본을 다 지우지 못했으면 true (파일은 대상에 모두 있다).</summary>
+    static bool MoveOrCopyDirectory(string source, string dest, TransferMode mode)
     {
         if (mode == TransferMode.Move)
         {
-            try { DirectoryMove(source, dest); return; }
-            catch (IOException) when (!Directory.Exists(dest)) { /* 다른 드라이브 등: 복사 후 삭제 */ }
+            try { DirectoryMove(source, dest); return false; }
+            catch (IOException e) when (IsOtherVolume(e, source, dest)) { /* 복사 후 삭제 */ }
         }
 
         try { CopyDirectory(source, dest); }
         catch
         {
-            try { Directory.Delete(dest, true); } catch (IOException) { }
+            try { DeleteTree(dest); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             throw;
         }
-        if (mode == TransferMode.Move) Directory.Delete(source, true);
+        if (mode == TransferMode.Copy) return false;
+
+        try { DirectoryDelete(source); return false; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
+    }
+
+    /// <summary>드라이브가 달라서 난 오류인가. 다른 오류는 복사로 넘어가지 않고 그대로 알린다.</summary>
+    static bool IsOtherVolume(IOException e, string source, string dest) =>
+        (e.HResult & 0xFFFF) == 17 // ERROR_NOT_SAME_DEVICE
+        || !string.Equals(Path.GetPathRoot(Path.GetFullPath(source)), Path.GetPathRoot(Path.GetFullPath(dest)), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>읽기 전용 표시를 풀고 폴더를 통째로 지운다.</summary>
+    internal static void DeleteTree(string folder)
+    {
+        foreach (var f in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            if ((File.GetAttributes(f) & FileAttributes.ReadOnly) != 0) File.SetAttributes(f, FileAttributes.Normal);
+        Directory.Delete(folder, true);
     }
 
     static void CopyDirectory(string source, string dest)

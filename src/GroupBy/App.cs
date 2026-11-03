@@ -37,7 +37,7 @@ static class App
         if (File.Exists(P.FlagFile)) Log("이전 실행이 정상적으로 종료되지 않았습니다.");
         File.WriteAllText(P.FlagFile, DateTime.Now.ToString("s"));
 
-        Cfg = Store.Load(P);
+        Cfg = Store.Load(P, out bool settingsBroken);
         ApplySkin();
         SystemEvents.UserPreferenceChanged += (s, e) => { if (e.Category == UserPreferenceCategory.General) ApplySkin(); };
         SetAutostart(Cfg.Autostart);
@@ -48,6 +48,7 @@ static class App
 
         _cts = new CancellationTokenSource();
         _ = Task.Run(() => PipeLoop(_cts.Token));
+        if (settingsBroken) Dlg.Info("설정 파일을 읽을 수 없어 기본 설정으로 시작합니다. 이전 설정은 config.json.broken 파일로 보관했습니다.");
 
         if (!background)
         {

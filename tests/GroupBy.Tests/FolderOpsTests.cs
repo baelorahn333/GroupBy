@@ -108,7 +108,7 @@ public class FolderOpsTests : IDisposable
     [Fact]
     public void Transfer_DirectoryAcrossVolumes_FallsBackToCopyDelete()
     {
-        FolderOps.DirectoryMove = (_, _) => throw new IOException("Source and destination path must have identical roots.");
+        FolderOps.DirectoryMove = (_, _) => throw new IOException("다른 드라이브", unchecked((int)0x80070011));
         var d = Directory.CreateDirectory(Path.Combine(Src, "영상")).FullName;
         Touch(d, "x.mp4");
         Touch(d, @"sub\y.mp4");
@@ -122,7 +122,7 @@ public class FolderOpsTests : IDisposable
     [Fact]
     public void Transfer_DirectoryCopyFallback_LockedFile_LeavesNoPartialCopy()
     {
-        FolderOps.DirectoryMove = (_, _) => throw new IOException("Source and destination path must have identical roots.");
+        FolderOps.DirectoryMove = (_, _) => throw new IOException("다른 드라이브", unchecked((int)0x80070011));
         var d = Directory.CreateDirectory(Path.Combine(Src, "영상")).FullName;
         Touch(d, "a.mp4");
         var locked = Touch(d, "b.mp4");

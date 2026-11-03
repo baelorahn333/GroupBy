@@ -33,7 +33,8 @@ public static class Exporter
         }
         finally
         {
-            try { Directory.Delete(temp, true); } catch (IOException) { }
+            try { FolderOps.DeleteTree(temp); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         }
     }
 

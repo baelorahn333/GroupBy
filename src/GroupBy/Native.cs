@@ -71,6 +71,37 @@ static class Native
         return SHAppBarMessage(5 /*ABM_GETTASKBARPOS*/, ref d) != IntPtr.Zero ? d.rc : null;
     }
 
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    struct SHFILEOPSTRUCT
+    {
+        public IntPtr hwnd;
+        public uint wFunc;
+        public string pFrom;
+        public string pTo;
+        public ushort fFlags;
+        [MarshalAs(UnmanagedType.Bool)] public bool fAnyOperationsAborted;
+        public IntPtr hNameMappings;
+        public string lpszProgressTitle;
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SHFileOperation(ref SHFILEOPSTRUCT op);
+
+    /// <summary>휴지통으로 보낸다. 휴지통에 못 들어가는 항목은 윈도우가 영구 삭제 경고를 띄운다. 0이면 성공.</summary>
+    public static int RecycleWithWarning(string path, out bool aborted)
+    {
+        const uint FO_DELETE = 3;
+        const ushort FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_WANTNUKEWARNING = 0x4000;
+        var op = new SHFILEOPSTRUCT
+        {
+            wFunc = FO_DELETE,
+            pFrom = path + "\0\0", // 목록 끝 표시
+            fFlags = FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_SILENT | FOF_WANTNUKEWARNING,
+        };
+        var code = SHFileOperation(ref op);
+        aborted = op.fAnyOperationsAborted;
+        return code;
+    }
+
     /// <summary>윈도우 11 둥근 모서리</summary>
     public static void RoundCorners(IntPtr h)
     {

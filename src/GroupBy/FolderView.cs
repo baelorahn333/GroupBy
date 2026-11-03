@@ -13,6 +13,7 @@ partial class GroupPanel
     FileSystemWatcher _watcher;
     DispatcherTimer _refreshTimer;
     List<string> _pending;  // 옮길지 복사할지 묻는 중인 파일들
+    FrameworkElement _confirmCard;
     Border _toast;
     DispatcherTimer _toastTimer;
 
@@ -61,8 +62,7 @@ partial class GroupPanel
             _root.Children.Add(ItemGrid(g, items));
         }
 
-        if (_pending != null) _root.Children.Add(ConfirmCard(g));
-        if (_toast != null) _root.Children.Add(_toast);
+        RefreshFooter();
         Watch(g);
     }
 
@@ -118,14 +118,27 @@ partial class GroupPanel
     // ───────── 파일 넣기 ─────────
     void DropOnFolder(Group g, IDataObject data)
     {
+        // 놓기 처리 안에서 오래 걸리면 끌어온 탐색기 창까지 멈추므로, 내용만 꺼내고 바로 끝낸다
+        var paths = DroppedPaths(data);
+        var sites = paths.Length == 0 ? Launcher.FromDrop(data).Where(i => i.Kind == "url").ToList() : new List<Item>();
+        Dispatcher.BeginInvoke(new Action(() => HandleFolderDrop(g, paths, sites)));
+    }
+
+    void HandleFolderDrop(Group g, string[] paths, List<Item> sites)
+    {
         if (!Directory.Exists(g.FolderPath)) return;
 
-        if (data.GetDataPresent(DataFormats.FileDrop) && data.GetData(DataFormats.FileDrop) is string[] paths)
+        if (paths.Length > 0)
         {
             var toTransfer = new List<string>();
             var failed = new List<string>();
             foreach (var p in paths)
             {
+                if (Directory.Exists(p) && Launcher.IsProtectedFolder(p))
+                {
+                    failed.Add($"{Path.GetFileName(p.TrimEnd('\\'))}: 보호된 폴더이므로 추가할 수 없습니다.");
+                    continue;
+                }
                 switch (FolderOps.Classify(p, g.FolderPath))
                 {
                     case DropAction.Transfer: toTransfer.Add(p); break;
@@ -148,7 +161,7 @@ partial class GroupPanel
         }
 
         // 브라우저에서 끌어온 주소는 .url 파일로
-        foreach (var it in Launcher.FromDrop(data).Where(i => i.Kind == "url"))
+        foreach (var it in sites)
         {
             var name = FolderOps.UniqueName(g.FolderPath, Exporter.SafeName(it.Name) + ".url");
             try { File.WriteAllText(Path.Combine(g.FolderPath, name), $"[InternetShortcut]\r\nURL={it.Target}\r\n"); }
@@ -193,7 +206,7 @@ partial class GroupPanel
         var buttons = new UniformGrid { Columns = 3, Margin = new Thickness(-3, 0, -3, 0) };
         var move = Ui.Pill("이동", true, () => Do(TransferMode.Move));
         var copy = Ui.Pill("복사", false, () => Do(TransferMode.Copy));
-        var cancel = Ui.Pill("취소", false, () => { _pending = null; ShowGroup(g); });
+        var cancel = Ui.Pill("취소", false, () => { _pending = null; RefreshFooter(); });
         foreach (var b in new[] { move, copy, cancel })
         {
             b.MinWidth = 0;
@@ -212,41 +225,44 @@ partial class GroupPanel
         return card;
     }
 
-    void RunTransfer(Group g, List<string> paths, TransferMode mode)
+    /// <summary>이동·복사는 오래 걸릴 수 있어 화면이 멈추지 않게 뒤에서 처리한다.</summary>
+    async void RunTransfer(Group g, List<string> paths, TransferMode mode)
     {
-        var failed = new List<string>();
-        var done = new List<string>();
-        foreach (var p in paths)
-        {
-            var r = FolderOps.Transfer(p, g.FolderPath, mode, App.Undo);
-            if (r.Ok) done.Add(Path.GetFileName(p.TrimEnd('\\')));
-            else failed.Add($"{Path.GetFileName(p.TrimEnd('\\'))}: {r.Error}");
-        }
+        ShowToast("처리 중입니다...", null, null, sticky: true);
+        Ui.Busy++;
+        List<TransferResult> results;
+        try { results = await Task.Run(() => paths.Select(p => FolderOps.Transfer(p, g.FolderPath, mode, null)).ToList()); }
+        finally { Ui.Busy--; }
+        HideToast();
 
+        var done = results.Where(r => r.Ok).ToList();
         if (done.Count > 0)
         {
-            var what = done.Count == 1 ? done[0] : $"{done.Count}개 항목";
+            var what = done.Count == 1 ? Path.GetFileName(done[0].Dest) : $"{done.Count}개 항목";
             if (mode == TransferMode.Move)
             {
-                var entries = App.Undo.Entries.Take(done.Count).ToList(); // 최신 기록이 앞에 있다
+                var entries = done.Select(r => new UndoEntry(r.Source, r.Dest, DateTime.Now)).ToList();
+                foreach (var e in entries) App.Undo.Add(e);
                 ShowToast($"{what}을(를) 이동했습니다.", "실행 취소", () => UndoMoves(g, entries));
             }
             else ShowToast($"{what}을(를) 복사했습니다.", null, null);
         }
-        ShowGroup(g);
-        ReportFailures(failed);
+        if (_open == g) ShowGroup(g);
+
+        foreach (var w in done.Where(r => r.Error.Length > 0)) Dlg.Info($"{Path.GetFileName(w.Dest)}: {w.Error}");
+        ReportFailures(results.Where(r => !r.Ok).Select(r => $"{Path.GetFileName(r.Source.TrimEnd('\\'))}: {r.Error}").ToList());
     }
 
-    void UndoMoves(Group g, List<UndoEntry> entries)
+    async void UndoMoves(Group g, List<UndoEntry> entries)
     {
-        var failed = new List<string>();
-        foreach (var e in entries)
-        {
-            var r = App.Undo.Undo(e);
-            if (!r.Ok) failed.Add($"{Path.GetFileName(e.To)}: {r.Error}");
-        }
-        ShowGroup(g);
-        ReportFailures(failed);
+        ShowToast("처리 중입니다...", null, null, sticky: true);
+        Ui.Busy++;
+        List<(UndoEntry Entry, TransferResult Result)> results;
+        try { results = await Task.Run(() => entries.Select(e => (e, App.Undo.Undo(e))).ToList()); }
+        finally { Ui.Busy--; }
+        HideToast();
+        if (_open == g) ShowGroup(g);
+        ReportFailures(results.Where(r => !r.Result.Ok).Select(r => $"{Path.GetFileName(r.Entry.To)}: {r.Result.Error}").ToList());
     }
 
     static void ReportFailures(List<string> failed)
@@ -255,7 +271,7 @@ partial class GroupPanel
     }
 
     // ───────── 알림 줄 ─────────
-    void ShowToast(string text, string actionText, Action action)
+    void ShowToast(string text, string actionText, Action action, bool sticky = false)
     {
         HideToast();
         var row = new DockPanel { Margin = new Thickness(12, 0, 6, 0) };
@@ -270,14 +286,28 @@ partial class GroupPanel
         row.Children.Add(Ui.Label(text, 12, Ui.Text));
 
         _toast = new Border { Height = 40, CornerRadius = new CornerRadius(10), Background = Ui.Faint, Margin = new Thickness(0, 12, 0, 0), Child = row };
-        _toastTimer = new DispatcherTimer(TimeSpan.FromSeconds(8), DispatcherPriority.Background, (s, e) => HideToast(), Dispatcher);
-        _toastTimer.Start();
+        if (!sticky)
+        {
+            _toastTimer = new DispatcherTimer(TimeSpan.FromSeconds(8), DispatcherPriority.Background, (s, e) => HideToast(), Dispatcher);
+            _toastTimer.Start();
+        }
+        RefreshFooter();
     }
 
     void HideToast()
     {
         _toastTimer?.Stop();
-        if (_toast != null) _root.Children.Remove(_toast);
         _toast = null;
+        RefreshFooter();
+    }
+
+    /// <summary>확인 카드와 알림 줄은 스크롤 밖 아래쪽에 둔다. 항목이 많아도 항상 보인다.</summary>
+    void RefreshFooter()
+    {
+        _footer.Children.Clear();
+        if (_pending == null) _confirmCard = null;
+        else if (_open is { IsFolder: true } g) _footer.Children.Add(_confirmCard ??= ConfirmCard(g));
+        if (_toast != null) _footer.Children.Add(_toast);
+        _footer.Visibility = _footer.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 }

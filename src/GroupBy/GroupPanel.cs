@@ -21,6 +21,7 @@ partial class GroupPanel : ThemedWindow
 
     readonly double _anchorX; // 패널 가운데로 삼을 X (DIP)
     readonly StackPanel _root = new();
+    readonly StackPanel _footer = new(); // 스크롤 밖: 확인 카드, 알림 줄
     Group _open; // null이면 그룹 목록 화면
     bool _atHome = true;
 
@@ -55,7 +56,13 @@ partial class GroupPanel : ThemedWindow
             MaxHeight = SystemParameters.PrimaryScreenHeight * 0.75,
         };
         _root.Margin = new Thickness(PanelLayout.Padding);
-        Shell.Child = scroll;
+        _footer.Margin = new Thickness(PanelLayout.Padding, -PanelLayout.Padding, PanelLayout.Padding, PanelLayout.Padding);
+        _footer.Visibility = Visibility.Collapsed;
+        DockPanel.SetDock(_footer, Dock.Bottom);
+        var layout = new DockPanel();
+        layout.Children.Add(_footer);
+        layout.Children.Add(scroll);
+        Shell.Child = layout;
 
         SizeChanged += (s, e) => Place();
         Deactivated += (s, e) => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CloseIfLeft));
@@ -194,7 +201,6 @@ partial class GroupPanel : ThemedWindow
         ShowHome();
         var what = items.Count == 1 ? items[0].Name : $"{items.Count}개 항목";
         ShowToast($"{what}을(를) '{g.Name}'에 추가했습니다.", null, null);
-        _root.Children.Add(_toast);
     }
 
     /// <summary>방금 놓았으니 패널을 앞으로 가져오고 닫지 않는다.</summary>
@@ -515,7 +521,6 @@ partial class GroupPanel : ThemedWindow
         {
             var report = await Task.Run(() => zip ? Exporter.ToZip(g, dest) : Exporter.ToFolder(g, dest));
             ShowToast($"'{g.Name}' 그룹을 내보냈습니다.", null, null);
-            if (_toast != null && _toast.Parent == null) _root.Children.Add(_toast);
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", "/select,\"" + report.Output + "\"") { UseShellExecute = true });
             ReportFailures(report.Failed.Select(f => $"{Path.GetFileName(f.Target)}: {f.Reason}").ToList());
         }
@@ -569,6 +574,11 @@ partial class GroupPanel : ThemedWindow
             menu.Add(Mi.Line());
             menu.Add(Mi.Of("폴더로 내보내기", () => Export(g, zip: false), note: "파일을 새 폴더에 복사합니다."));
             menu.Add(Mi.Of("압축 파일로 내보내기", () => Export(g, zip: true), note: "파일을 zip 하나로 묶습니다."));
+        }
+        if (g.IsFolder)
+        {
+            menu.Add(Mi.Line());
+            menu.Add(Mi.Of("이동 전 확인", () => { g.MoveWithoutAsking = !g.MoveWithoutAsking; App.Save(); }, check: !g.MoveWithoutAsking, note: "파일을 놓을 때 이동·복사 여부를 묻습니다."));
         }
         menu.AddRange(GroupDeleteItems(g));
         return menu;
@@ -646,7 +656,6 @@ partial class GroupPanel : ThemedWindow
             _ => $"폴더 그룹 {added.Count}개를 추가했습니다.",
         };
         ShowToast(text, null, null);
-        _root.Children.Add(_toast);
     }
 
     void OnDrop(object sender, DragEventArgs e)

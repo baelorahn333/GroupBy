@@ -12,19 +12,33 @@ public static class Store
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static Config Load(Paths p)
+    public static Config Load(Paths p) => Load(p, out _);
+
+    /// <param name="broken">설정 파일을 읽지 못해 기본값으로 시작했는지 (사용자에게 알려야 한다)</param>
+    public static Config Load(Paths p, out bool broken)
     {
+        broken = false;
         if (!File.Exists(p.ConfigFile)) return new Config();
         try
         {
             var c = JsonSerializer.Deserialize<Config>(File.ReadAllText(p.ConfigFile), Opt);
             return Normalize(c ?? new Config());
         }
-        catch (Exception e) when (e is JsonException or NotSupportedException)
+        catch (Exception e) when (e is JsonException or NotSupportedException or IOException or UnauthorizedAccessException)
         {
-            try { File.Copy(p.ConfigFile, p.ConfigFile + ".broken", true); } catch (IOException) { }
+            broken = true;
+            Backup(p);
             return new Config();
         }
+    }
+
+    /// <summary>깨진 설정을 남겨 둔다. 이전 백업은 덮어쓰지 않는다.</summary>
+    static void Backup(Paths p)
+    {
+        var target = p.ConfigFile + ".broken";
+        if (File.Exists(target)) target += "-" + DateTime.Now.ToString("yyyyMMddHHmmssfff");
+        try { File.Copy(p.ConfigFile, target, false); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     public static void Save(Config c, Paths p)
@@ -35,13 +49,23 @@ public static class Store
         File.Move(tmp, p.ConfigFile, true);
     }
 
+    static void NormalizeItem(Item i)
+    {
+        i.Name ??= Path.GetFileName(i.Target.TrimEnd((char)92));
+        i.IconPath ??= "";
+        if (i.Kind is "app" or "file" or "folder" or "url") return;
+        i.Kind = i.Target.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? "url"
+               : Path.GetExtension(i.Target).ToLowerInvariant() is ".exe" or ".lnk" or ".bat" or ".cmd" or ".msi" ? "app" : "file";
+    }
+
     static Config Normalize(Config c)
     {
         var defaults = new Config();
         c.Groups = (c.Groups ?? new()).Where(g => g != null).ToList();
         foreach (var g in c.Groups)
         {
-            g.Items = (g.Items ?? new()).Where(i => i != null).ToList();
+            g.Items = (g.Items ?? new()).Where(i => !string.IsNullOrWhiteSpace(i?.Target)).ToList();
+            foreach (var i in g.Items) NormalizeItem(i);
             g.Name ??= "새 그룹";
             g.FolderPath ??= "";
             if (string.IsNullOrEmpty(g.Id)) g.Id = Guid.NewGuid().ToString("N");

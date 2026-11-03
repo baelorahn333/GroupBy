@@ -139,19 +139,16 @@ static class Launcher
     /// <summary>바탕화면·문서처럼 지우면 안 되는 폴더인가</summary>
     public static bool IsProtectedFolder(string path) => FolderOps.IsProtectedFolder(path, SpecialFolders);
 
-    /// <summary>파일이나 폴더를 휴지통으로 보낸다 (영구 삭제하지 않음). 실패하면 이유를, 성공하면 null을 돌려준다.</summary>
+    /// <summary>
+    /// 파일이나 폴더를 휴지통으로 보낸다. USB·네트워크처럼 휴지통에 못 들어가면 윈도우가 영구 삭제 경고를 띄운다.
+    /// 실패하거나 취소하면 이유를, 성공하면 null을 돌려준다.
+    /// </summary>
     public static string Recycle(string path)
     {
-        try
-        {
-            if (Directory.Exists(path))
-                Microsoft.VisualBasic.FileIO.FileSystem.DeleteDirectory(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-            else
-                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(path, Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs, Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
-            return null;
-        }
-        catch (OperationCanceledException) { return "취소되었습니다."; }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return e.Message; }
+        var code = Native.RecycleWithWarning(path, out bool aborted);
+        if (aborted) return "취소되었습니다.";
+        if (code != 0 || File.Exists(path) || Directory.Exists(path)) return $"오류 코드: {code}";
+        return null;
     }
 
     /// <summary>바로가기(.lnk)를 만든다. 실패하면 false.</summary>
