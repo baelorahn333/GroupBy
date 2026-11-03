@@ -110,6 +110,24 @@ public static class FolderOps
         return path;
     }
 
+    /// <summary>폴더 이름을 바꾼다. 같은 이름이 있으면 번호를 붙여 기존 폴더와 섞지 않는다. 대소문자만 다르면 그대로 바꾼다.</summary>
+    public static TransferResult RenameFolder(string folder, string newName)
+    {
+        if (!Directory.Exists(folder)) return Fail(folder, ErrMissing);
+        var parent = Path.GetDirectoryName(folder.TrimEnd('\')) ?? "";
+        var current = Path.GetFileName(folder.TrimEnd('\'));
+        var safe = Exporter.SafeName(newName);
+        if (safe == current) return new TransferResult(folder, folder, true, "");
+        var name = string.Equals(safe, current, StringComparison.OrdinalIgnoreCase) ? safe : UniqueName(parent, safe);
+        var dest = Path.Combine(parent, name);
+        try
+        {
+            DirectoryMove(folder, dest);
+            return new TransferResult(folder, dest, true, "");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Fail(folder, Message(e)); }
+    }
+
     /// <summary>경로의 마지막 세 조각: OneDrive › 바탕 화면 › 영화</summary>
     public static string Trail(string path)
     {

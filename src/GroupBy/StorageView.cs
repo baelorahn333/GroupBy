@@ -20,7 +20,7 @@ partial class GroupPanel
     string PickStorage()
     {
         if (PickFolder("저장소 폴더 선택") is not { } p) return null;
-        if (Storage.CheckStorage(p, Launcher.IsProtectedFolder(p), Cfg, App.P.Root) is { } why)
+        if (Storage.CheckStorage(p, Launcher.Desktops, Cfg, App.P.Root) is { } why)
         {
             Dlg.Info(why);
             return null;

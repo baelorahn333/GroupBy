@@ -530,11 +530,32 @@ partial class GroupPanel : ThemedWindow
 
     void Rename(Group g)
     {
-        var n = Dlg.Input("그룹 이름", g.Name);
-        if (n == null) return;
+        var n = Dlg.Input("그룹 이름", g.Name)?.Trim();
+        if (string.IsNullOrEmpty(n) || n == g.Name || IsMoving(g)) return;
         g.Name = n;
+        var note = RenameGroupFolder(g, n);
         App.Save();
         if (_open == g) ShowGroup(g); else ShowHome();
+        if (note != null) Dlg.Info(note);
+    }
+
+    /// <summary>폴더 이름도 그룹 이름에 맞춘다. 저장소 밖의 폴더는 묻고 바꾼다. 알릴 내용이 있으면 돌려준다.</summary>
+    string RenameGroupFolder(Group g, string name)
+    {
+        if (!g.IsFolder || !Directory.Exists(g.FolderPath)) return null;
+        if (Launcher.IsProtectedFolder(g.FolderPath) || GroupOut.ContainsOthers(Cfg, g))
+            return "이 폴더는 보호된 폴더이거나 안에 저장소나 다른 그룹이 있어 폴더 이름을 유지합니다. 그룹 이름만 변경했습니다.";
+        bool inStorage = Cfg.StoragePath.Length > 0 && Storage.IsSameOrInside(g.FolderPath, Cfg.StoragePath);
+        if (!inStorage && !Dlg.Confirm("폴더 이름 변경", $"이 그룹은 저장소 밖의 폴더에 연결되어 있습니다. 폴더 이름도 변경하시겠습니까?\n{g.FolderPath}", "변경")) return null;
+
+        StopWatching();
+        var old = g.FolderPath;
+        var r = FolderOps.RenameFolder(old, name);
+        if (!r.Ok) return $"폴더 이름을 변경할 수 없습니다. 그룹 이름만 변경했습니다.\n{r.Error}";
+        g.FolderPath = r.Dest;
+        App.Undo.RenameFolder(old, r.Dest);
+        var folderName = Path.GetFileName(r.Dest);
+        return folderName == name ? null : $"폴더 이름은 '{folderName}'(으)로 변경했습니다.";
     }
 
     // ───────── 설정 화면 ─────────

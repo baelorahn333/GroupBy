@@ -76,6 +76,15 @@ public class UndoLog
         return r;
     }
 
+    /// <summary>폴더 이름이 바뀌면 그 안을 가리키는 기록도 새 경로로 고친다 (나중에 되돌릴 수 있게).</summary>
+    public void RenameFolder(string from, string to)
+    {
+        string Follow(string path) => Storage.IsSameOrInside(path, from) ? to + path.Substring(from.TrimEnd('\\').Length) : path;
+        for (int i = 0; i < _entries.Count; i++)
+            _entries[i] = _entries[i] with { From = Follow(_entries[i].From), To = Follow(_entries[i].To) };
+        Save();
+    }
+
     static TransferResult UndoCreated(UndoEntry e, Func<string, string?>? recycle)
     {
         var error = !File.Exists(e.To) ? null : recycle == null ? FolderOps.ErrDenied : recycle(e.To);

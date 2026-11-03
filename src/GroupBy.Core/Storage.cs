@@ -22,9 +22,12 @@ public static class Storage
     }
 
     /// <summary>저장소로 쓸 수 없는 폴더면 이유를, 쓸 수 있으면 null을 돌려준다.</summary>
-    public static string? CheckStorage(string path, bool isProtected, Config cfg, string appFolder)
+    public static string? CheckStorage(string path, IEnumerable<string> desktops, Config cfg, string appFolder)
     {
-        if (isProtected) return "드라이브 전체, 바탕화면, 문서, 시스템 폴더는 저장소로 사용할 수 없습니다. 그 안에 폴더를 만들어 선택하십시오.";
+        if (desktops.Any(d => IsSameOrInside(path, d))) return "바탕화면은 저장소로 사용할 수 없습니다. 그룹 폴더가 바탕화면에 나타납니다.";
+        var root = Path.GetPathRoot(path) ?? "";
+        if (new[] { "Windows", "Program Files", "Program Files (x86)", "ProgramData" }.Any(s => IsSameOrInside(path, root + s)))
+            return "시스템 폴더는 저장소로 사용할 수 없습니다.";
         if (IsSameOrInside(path, appFolder)) return "GroupBy 설정 폴더는 저장소로 사용할 수 없습니다.";
         if (cfg.Groups.Any(g => g.IsFolder && IsSameOrInside(path, g.FolderPath))) return "그룹 폴더 안은 저장소로 사용할 수 없습니다.";
         return null;

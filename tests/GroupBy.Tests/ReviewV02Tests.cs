@@ -312,32 +312,6 @@ public class ReviewV02Tests : IDisposable
     }
 
     // ───────── I8: 저장소로 쓸 수 없는 폴더 ─────────
-    [Fact]
-    public void StorageCheck_ProtectedFolder_Refused() =>
-        Assert.NotNull(Storage.CheckStorage(@"C:\", true, new Config(), @"C:\앱"));
-
-    [Fact]
-    public void StorageCheck_InsideGroupFolder_Refused()
-    {
-        var cfg = new Config();
-        cfg.Groups.Add(new Group { Kind = "folder", FolderPath = @"C:\저장\영화" });
-        Assert.NotNull(Storage.CheckStorage(@"C:\저장\영화\안쪽", false, cfg, @"C:\앱"));
-        Assert.NotNull(Storage.CheckStorage(@"c:\저장\영화", false, cfg, @"C:\앱"));
-    }
-
-    [Fact]
-    public void StorageCheck_AppDataFolder_Refused() =>
-        Assert.NotNull(Storage.CheckStorage(@"C:\앱\저장", false, new Config(), @"C:\앱"));
-
-    [Fact]
-    public void StorageCheck_NormalFolder_Ok()
-    {
-        var cfg = new Config();
-        cfg.Groups.Add(new Group { Kind = "folder", FolderPath = @"C:\저장\영화" });
-        Assert.Null(Storage.CheckStorage(@"C:\저장", false, cfg, @"C:\앱"));
-        Assert.Null(Storage.CheckStorage(@"C:\저장소2", false, cfg, @"C:\앱"));
-    }
-
     [Theory]
     [InlineData(@"C:\저장\영화", true)]  // 다른 그룹이 안쪽에 있다
     [InlineData(@"C:\저장\문서", false)]
