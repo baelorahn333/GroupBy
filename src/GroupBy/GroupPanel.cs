@@ -13,6 +13,7 @@ namespace GroupBy;
 partial class GroupPanel : ThemedWindow
 {
     const string DragFormat = "groupby-item";
+    const double MinWidth = 200, EmptyWidth = 280; // 제목 줄이 들어갈 폭, 빈 그룹 안내가 들어갈 폭
 
     static GroupPanel _current;
     DateTime _droppedAt = DateTime.MinValue;
@@ -136,16 +137,30 @@ partial class GroupPanel : ThemedWindow
         gear.Margin = new Thickness(0, -6, -9, -6); // 아이콘이 오른쪽 상자 끝과 나란하게
         DockPanel.SetDock(gear, Dock.Right);
         header.Children.Add(gear);
+        var plus = Ui.Button(Ui.Glyph(Ui.GlyphPlus, 18, 1.4), 36, 36, 10, StartNewGroup, "새 그룹");
+        plus.Margin = new Thickness(0, -6, 0, -6);
+        DockPanel.SetDock(plus, Dock.Right);
+        header.Children.Add(plus);
         header.Children.Add(Ui.Label("GroupBy", 16, Ui.Text, FontWeights.Medium));
         _top.Children.Add(header);
 
+        if (Cfg.Groups.Count == 0)
+        {
+            var none = Ui.Label("그룹이 없습니다. 새 그룹을 만들거나 폴더를 여기로 끌어다 놓으십시오.", 12, Ui.SubText);
+            none.TextWrapping = TextWrapping.Wrap;
+            none.TextTrimming = TextTrimming.None;
+            none.Margin = new Thickness(0, 8, 0, 8);
+            Width = EmptyWidth;
+            _root.Children.Add(none);
+            return;
+        }
         var area = SystemParameters.WorkArea.Width;
-        int cols = Cfg.GroupGrid.ColumnsFor(Cfg.Groups.Count + 1, PanelLayout.MaxGroupColumns(area));
-        Width = Math.Max(240, PanelLayout.GroupWidth(cols));
+        int cols = Cfg.GroupGrid.ColumnsFor(Cfg.Groups.Count, PanelLayout.MaxGroupColumns(area));
+        Width = Math.Max(MinWidth, PanelLayout.GroupWidth(cols));
         _scroll.MaxHeight = Math.Min(_scroll.MaxHeight, PanelLayout.GroupViewport(Cfg.GroupGrid.Rows));
-        var grid = new WrapPanel { Width = cols * (L.BoxSize + L.Gap), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
+        var grid = new WrapPanel { Width = cols * (L.BoxSize + L.Gap), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
         foreach (var g in Cfg.Groups) grid.Children.Add(GroupTile(g));
-        grid.Children.Add(NewGroupTile());
+        
         _root.Children.Add(grid);
     }
 
@@ -226,25 +241,6 @@ partial class GroupPanel : ThemedWindow
         Native.BringToFront(new System.Windows.Interop.WindowInteropHelper(this).Handle);
     }
 
-    FrameworkElement NewGroupTile()
-    {
-        var box = new Border
-        {
-            Width = L.BoxSize, Height = L.BoxSize, CornerRadius = new CornerRadius(Ui.S.TileRadius),
-            BorderBrush = Ui.Border, BorderThickness = new Thickness(1),
-            Child = Ui.Glyph(Ui.GlyphPlus, 24, 1.5),
-        };
-        var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        stack.Children.Add(box);
-        var label = Ui.Label("새 그룹", 12, Ui.Text);
-        label.HorizontalAlignment = HorizontalAlignment.Center;
-        label.Margin = new Thickness(0, 8, 0, 0);
-        stack.Children.Add(label);
-        var tile = Ui.Button(stack, L.BoxSize, L.TileHeight, 0, StartNewGroup, "새 그룹 만들기");
-        tile.Margin = new Thickness(0, 0, L.Gap, L.Gap);
-        return tile;
-    }
-
     // ───────── 그룹 안 화면 ─────────
     public void ShowGroup(Group g)
     {
@@ -269,13 +265,13 @@ partial class GroupPanel : ThemedWindow
     void SizeForItems(int count)
     {
         _itemColumns = Cfg.ItemGrid.ColumnsFor(count, PanelLayout.MaxItemColumns(SystemParameters.WorkArea.Width));
-        Width = Math.Max(240, PanelLayout.ItemsWidth(_itemColumns));
+        Width = count == 0 ? EmptyWidth : Math.Max(MinWidth, PanelLayout.ItemsWidth(_itemColumns));
         _scroll.MaxHeight = Math.Min(_scroll.MaxHeight, PanelLayout.ItemsViewport(Cfg.ItemGrid.Rows));
     }
 
     FrameworkElement ItemGrid(Group g, List<Item> items)
     {
-        var wrap = new WrapPanel { Width = L.ItemWidth * _itemColumns, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-PanelLayout.ItemOverhang, 0, -PanelLayout.ItemOverhang, 0) };
+        var wrap = new WrapPanel { Width = L.ItemWidth * _itemColumns, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(-PanelLayout.ItemOverhang, 0, -PanelLayout.ItemOverhang, 0) };
         for (int i = 0; i < items.Count; i++) wrap.Children.Add(ItemTile(g, items[i], i));
         return wrap;
     }

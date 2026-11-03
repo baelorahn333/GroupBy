@@ -22,9 +22,9 @@ public record GridSize(int Columns, int Rows)
         return true;
     }
 
-    /// <summary>항목 수와 화면 폭(maxColumns)에 맞춘 실제 열 수.</summary>
+    /// <summary>항목 수와 화면 폭(maxColumns)에 맞춘 실제 열 수. 빈 열을 남기지 않는다.</summary>
     public int ColumnsFor(int itemCount, int maxColumns) =>
-        IsSingleRow ? Math.Clamp(itemCount, 2, Math.Max(2, maxColumns)) : Math.Min(Columns, maxColumns);
+        Math.Clamp(itemCount, 1, IsSingleRow ? maxColumns : Math.Min(Columns, maxColumns));
 
     public override string ToString() => IsSingleRow ? "가로 한 줄" : $"{Columns}×{Rows}";
 }
