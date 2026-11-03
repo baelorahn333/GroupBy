@@ -123,7 +123,7 @@ public static class FolderOps
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Array.Empty<string>(); }
     }
 
-    internal static TransferResult TransferAs(string source, string destFolder, string desiredName, TransferMode mode)
+    public static TransferResult TransferAs(string source, string destFolder, string desiredName, TransferMode mode)
     {
         bool isDir = Directory.Exists(source);
         if (!isDir && !File.Exists(source)) return Fail(source, ErrMissing);
