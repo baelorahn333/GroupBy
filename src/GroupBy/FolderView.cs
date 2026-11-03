@@ -54,6 +54,9 @@ partial class GroupPanel
         if (items.Count == 0)
         {
             var empty = Ui.Label("파일을 여기로 끌어다 놓으십시오.", 13, Ui.SubText);
+            empty.TextWrapping = TextWrapping.Wrap;
+            empty.TextTrimming = TextTrimming.None;
+            empty.TextAlignment = TextAlignment.Center;
             empty.HorizontalAlignment = HorizontalAlignment.Center;
             empty.Margin = new Thickness(0, 16, 0, 16);
             _root.Children.Add(empty);

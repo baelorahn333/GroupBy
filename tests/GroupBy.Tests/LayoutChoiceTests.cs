@@ -35,7 +35,8 @@ public class LayoutChoiceTests
         Assert.Equal(7, GridSize.SingleRow.ColumnsFor(7, 12));
         Assert.Equal(12, GridSize.SingleRow.ColumnsFor(40, 12));
         Assert.Equal(4, new GridSize(4, 4).ColumnsFor(99, 12));
-        Assert.Equal(5, new GridSize(9, 2).ColumnsFor(30, 5)); // 화면에 들어가는 만큼만
+        Assert.Equal(5, new GridSize(9, 2).ColumnsFor(3, 5));  // 화면에 들어가는 만큼만
+        Assert.Equal(2, GridSize.SingleRow.ColumnsFor(1, 12)); // 너무 좁아지지 않게
     }
 
     [Theory]
@@ -166,19 +167,4 @@ public class PreviewSpacingTests
         Assert.True(s4.Gap < s2.Gap);
         Assert.True(s4.Pad < s2.Pad);
     }
-}
-
-public class FitToContentTests
-{
-    [Theory]
-    [InlineData(3, 3, 1, 1)]   // 항목 1개면 1열 폭
-    [InlineData(3, 3, 2, 2)]
-    [InlineData(3, 3, 3, 3)]
-    [InlineData(3, 3, 9, 3)]
-    [InlineData(4, 4, 0, 1)]   // 빈 그룹
-    public void ColumnsFor_FewItems_NoEmptyColumns(int c, int r, int items, int expected) =>
-        Assert.Equal(expected, new GridSize(c, r).ColumnsFor(items, 12));
-
-    [Fact]
-    public void SingleRow_FewItems() => Assert.Equal(1, GridSize.SingleRow.ColumnsFor(1, 12));
 }

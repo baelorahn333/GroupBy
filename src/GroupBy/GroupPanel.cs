@@ -13,7 +13,7 @@ namespace GroupBy;
 partial class GroupPanel : ThemedWindow
 {
     const string DragFormat = "groupby-item";
-    const double MinWidth = 200, EmptyWidth = 280; // 제목 줄이 들어갈 폭, 빈 그룹 안내가 들어갈 폭
+    const double MinWidth = 240, EmptyWidth = 280; // 제목 줄이 들어갈 폭, 그룹이 없을 때 안내가 들어갈 폭
 
     static GroupPanel _current;
     DateTime _droppedAt = DateTime.MinValue;
@@ -158,7 +158,7 @@ partial class GroupPanel : ThemedWindow
         int cols = Cfg.GroupGrid.ColumnsFor(Cfg.Groups.Count, PanelLayout.MaxGroupColumns(area));
         Width = Math.Max(MinWidth, PanelLayout.GroupWidth(cols));
         _scroll.MaxHeight = Math.Min(_scroll.MaxHeight, PanelLayout.GroupViewport(Cfg.GroupGrid.Rows));
-        var grid = new WrapPanel { Width = cols * (L.BoxSize + L.Gap), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
+        var grid = new WrapPanel { Width = cols * (L.BoxSize + L.Gap), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
         foreach (var g in Cfg.Groups) grid.Children.Add(GroupTile(g));
         
         _root.Children.Add(grid);
@@ -253,6 +253,9 @@ partial class GroupPanel : ThemedWindow
         if (items.Count == 0)
         {
             var empty = Ui.Label("파일이나 사이트를 여기로 끌어다 놓으십시오.", 12, Ui.SubText);
+            empty.TextWrapping = TextWrapping.Wrap;
+            empty.TextTrimming = TextTrimming.None;
+            empty.TextAlignment = TextAlignment.Center;
             empty.HorizontalAlignment = HorizontalAlignment.Center;
             empty.Margin = new Thickness(0, 24, 0, 24);
             _root.Children.Add(empty);
@@ -265,13 +268,13 @@ partial class GroupPanel : ThemedWindow
     void SizeForItems(int count)
     {
         _itemColumns = Cfg.ItemGrid.ColumnsFor(count, PanelLayout.MaxItemColumns(SystemParameters.WorkArea.Width));
-        Width = count == 0 ? EmptyWidth : Math.Max(MinWidth, PanelLayout.ItemsWidth(_itemColumns));
+        Width = Math.Max(MinWidth, PanelLayout.ItemsWidth(_itemColumns));
         _scroll.MaxHeight = Math.Min(_scroll.MaxHeight, PanelLayout.ItemsViewport(Cfg.ItemGrid.Rows));
     }
 
     FrameworkElement ItemGrid(Group g, List<Item> items)
     {
-        var wrap = new WrapPanel { Width = L.ItemWidth * _itemColumns, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(-PanelLayout.ItemOverhang, 0, -PanelLayout.ItemOverhang, 0) };
+        var wrap = new WrapPanel { Width = L.ItemWidth * _itemColumns, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-PanelLayout.ItemOverhang, 0, -PanelLayout.ItemOverhang, 0) };
         for (int i = 0; i < items.Count; i++) wrap.Children.Add(ItemTile(g, items[i], i));
         return wrap;
     }
