@@ -12,6 +12,7 @@
     <Version>0.1.0</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <StartupObject>GroupBy.Program</StartupObject>
+    <ApplicationIcon>../../assets/GroupBy.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
