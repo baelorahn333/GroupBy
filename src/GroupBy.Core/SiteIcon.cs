@@ -38,6 +38,19 @@ public static partial class SiteIcon
 
     public static Uri FallbackIcon(Uri page) => new($"{page.Scheme}://{page.Authority}/favicon.ico");
 
+    /// <summary>.url 파일 내용에서 웹 주소를 읽는다. 없으면 null.</summary>
+    public static string? UrlFromShortcut(string text)
+    {
+        foreach (var line in text.Split('\n'))
+        {
+            var l = line.Trim();
+            if (!l.StartsWith("URL=", StringComparison.OrdinalIgnoreCase)) continue;
+            var url = l[4..].Trim();
+            return url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? url : null;
+        }
+        return null;
+    }
+
     /// <summary>사이트 아이콘을 저장할 파일 이름. 같은 사이트면 같은 파일이다.</summary>
     public static string IconFileName(Uri page)
     {

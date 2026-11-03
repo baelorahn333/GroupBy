@@ -13,7 +13,7 @@ static class Launcher
     /// <summary>원본이 있는지 (사이트는 항상 있음)</summary>
     public static bool Exists(Item it) => it.Kind switch
     {
-        "url" => true,
+        "url" => it.SourceFile == null || File.Exists(it.SourceFile),
         "folder" => Directory.Exists(it.Target),
         _ => File.Exists(it.Target),
     };
@@ -45,9 +45,10 @@ static class Launcher
 
     public static void OpenLocation(Item it)
     {
-        if (it.Kind == "url") return;
-        if (!Exists(it)) { Dlg.Info("원본을 찾을 수 없습니다..\n" + it.Target); return; }
-        var args = Directory.Exists(it.Target) ? "\"" + it.Target + "\"" : "/select,\"" + it.Target + "\"";
+        var path = it.SourceFile ?? it.Target;
+        if (it.Kind == "url" && it.SourceFile == null) return;
+        if (!Exists(it)) { Dlg.Info("원본을 찾을 수 없습니다.\n" + it.Target); return; }
+        var args = Directory.Exists(path) ? "\"" + path + "\"" : "/select,\"" + path + "\"";
         Process.Start(new ProcessStartInfo("explorer.exe", args) { UseShellExecute = true });
     }
 
@@ -152,6 +153,10 @@ static class Launcher
             var n = Path.GetFileName(p.TrimEnd('\\', '/'));
             return new Item { Kind = "folder", Target = p, Name = string.IsNullOrEmpty(n) ? p : n };
         }
+        // 폴더 그룹의 .url 파일은 사이트 앱처럼 보여 준다 (실제 파일은 SourceFile로 기억)
+        if (p.EndsWith(".url", StringComparison.OrdinalIgnoreCase) && ReadUrlFile(p) is { } web)
+            return new Item { Kind = "url", Target = web, Name = Path.GetFileNameWithoutExtension(p), SourceFile = p };
+
         var ext = Path.GetExtension(p).ToLowerInvariant();
         bool app = ext is ".exe" or ".lnk" or ".bat" or ".cmd" or ".msi";
         return new Item { Kind = app ? "app" : "file", Target = p, Name = app ? Path.GetFileNameWithoutExtension(p) : Path.GetFileName(p) };
@@ -196,8 +201,7 @@ static class Launcher
     {
         try
         {
-            foreach (var line in File.ReadAllLines(f))
-                if (line.StartsWith("URL=", StringComparison.OrdinalIgnoreCase)) return line[4..].Trim();
+            return SiteIcon.UrlFromShortcut(File.ReadAllText(f));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         return null;

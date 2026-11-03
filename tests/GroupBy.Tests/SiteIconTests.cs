@@ -119,3 +119,30 @@ public class BookmarkDropTests
         Assert.DoesNotContain(":", a);
     }
 }
+
+public class UrlFileTests
+{
+    [Theory]
+    [InlineData("[InternetShortcut]\r\nURL=https://a.com/\r\n", "https://a.com/")]
+    [InlineData("[InternetShortcut]\nIconIndex=0\nurl=https://b.com/x\n", "https://b.com/x")]
+    [InlineData("[{000214A0-0000-0000-C000-000000000046}]\r\nProp3=19,2\r\n[InternetShortcut]\r\nURL=https://c.com/\r\n", "https://c.com/")]
+    public void UrlFromShortcut_Reads(string text, string expected) =>
+        Assert.Equal(expected, SiteIcon.UrlFromShortcut(text));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("[InternetShortcut]\r\nIconIndex=0\r\n")]
+    [InlineData("URL=file:///C:/x")]
+    public void UrlFromShortcut_NoWebAddress_Null(string text) => Assert.Null(SiteIcon.UrlFromShortcut(text));
+
+    [Fact]
+    public void Item_SourceFile_IsNotSaved()
+    {
+        using var t = new TempDir();
+        var p = new Paths(t.Path); p.EnsureDirs();
+        var c = new Config();
+        c.Groups.Add(new Group { Items = { new Item { Kind = "url", Target = "https://a.com/", SourceFile = @"C:\x\a.url" } } });
+        Store.Save(c, p);
+        Assert.DoesNotContain("SourceFile", File.ReadAllText(p.ConfigFile));
+    }
+}

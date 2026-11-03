@@ -309,6 +309,7 @@ partial class GroupPanel : ThemedWindow
     static string DragOutPath(Item it)
     {
         if (!Launcher.Exists(it)) return null;
+        if (it.SourceFile != null) return it.SourceFile; // 폴더 그룹의 .url 파일은 그 파일을 건넨다
         var kind = DragOut.Classify(it);
         if (kind == DragOutKind.AsIs) return it.Target;
         try
@@ -391,7 +392,7 @@ partial class GroupPanel : ThemedWindow
         var menu = new List<Mi>
         {
             Mi.Of("열기", () => Open(g, it)),
-            Mi.Of("파일 위치 열기", () => Launcher.OpenLocation(it), enabled: it.Kind != "url"),
+            Mi.Of("파일 위치 열기", () => Launcher.OpenLocation(it), enabled: it.Kind != "url" || it.SourceFile != null),
         };
         if (g.IsFolder)
         {
@@ -433,8 +434,9 @@ partial class GroupPanel : ThemedWindow
     /// <summary>항목의 원본을 휴지통으로 보낸다. 항상 먼저 묻는다.</summary>
     void DeleteFile(Group g, Item it)
     {
-        bool isDir = Directory.Exists(it.Target);
-        if (isDir && Launcher.IsProtectedFolder(it.Target))
+        var target = it.SourceFile ?? it.Target;
+        bool isDir = Directory.Exists(target);
+        if (isDir && Launcher.IsProtectedFolder(target))
         {
             Dlg.Info($"'{it.Name}'은(는) 보호된 폴더이므로 삭제할 수 없습니다.");
             return;
@@ -442,7 +444,7 @@ partial class GroupPanel : ThemedWindow
         var what = isDir ? "폴더와 그 안의 파일을 모두" : "파일을";
         if (!Dlg.Confirm("파일 삭제", $"'{it.Name}' {what} 휴지통으로 이동하시겠습니까?\n\n실제 파일이 삭제됩니다. 휴지통에서 복원할 수 있습니다.", "삭제")) return;
 
-        var error = Launcher.Recycle(it.Target);
+        var error = Launcher.Recycle(target);
         if (error != null) { Dlg.Info($"삭제할 수 없습니다. 파일은 변경되지 않았습니다.\n{error}"); return; }
         if (!g.IsFolder)
         {
@@ -463,7 +465,7 @@ partial class GroupPanel : ThemedWindow
 
     void DeleteListGroup(Group g)
     {
-        if (!Dlg.Confirm("그룹 삭제", $"'{g.Name}' 그룹을 삭제하시겠습니까?\n원본 파일은 삭제되지 않습니다..", "삭제")) return;
+        if (!Dlg.Confirm("그룹 삭제", $"'{g.Name}' 그룹을 삭제하시겠습니까?\n원본 파일은 삭제되지 않습니다.", "삭제")) return;
         RemoveGroup(g);
     }
 

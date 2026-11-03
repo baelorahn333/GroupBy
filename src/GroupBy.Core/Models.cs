@@ -8,6 +8,9 @@ public class Item
     /// <summary>app | file | folder | url</summary>
     public string Kind { get; set; } = "app";
     public string IconPath { get; set; } = "";
+    /// <summary>폴더 그룹의 .url 파일처럼, 항목 뒤에 실제 파일이 있을 때 그 파일 (저장하지 않는다)</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? SourceFile { get; set; }
 }
 
 public class Group
