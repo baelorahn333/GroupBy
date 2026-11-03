@@ -131,6 +131,38 @@ static class Ui
     }
 
     /// <summary>파일·폴더 고르는 창. 떠 있는 동안 패널이 닫히지 않게 한다.</summary>
+    /// <summary>표준 스크롤 막대 모양: 위아래로 움직이는 막대 하나. 색은 스킨에서 가져온다.</summary>
+    public static ControlTemplate ScrollBarTemplate()
+    {
+        var color = ((SolidColorBrush)SubText).Color;
+        const string ns = "xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\" xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"";
+        const string page = "<ControlTemplate TargetType=\"RepeatButton\"><Border Background=\"Transparent\"/></ControlTemplate>";
+        return (ControlTemplate)System.Windows.Markup.XamlReader.Parse($"""
+            <ControlTemplate {ns} TargetType="ScrollBar">
+              <Grid Background="Transparent">
+                <Track x:Name="PART_Track" IsDirectionReversed="True">
+                  <Track.DecreaseRepeatButton><RepeatButton Command="ScrollBar.PageUpCommand" Focusable="False" Template="{"{"}DynamicResource p{"}"}"/></Track.DecreaseRepeatButton>
+                  <Track.IncreaseRepeatButton><RepeatButton Command="ScrollBar.PageDownCommand" Focusable="False" Template="{"{"}DynamicResource p{"}"}"/></Track.IncreaseRepeatButton>
+                  <Track.Thumb>
+                    <Thumb MinHeight="24" Focusable="False">
+                      <Thumb.Template>
+                        <ControlTemplate TargetType="Thumb">
+                          <Border x:Name="b" Width="6" CornerRadius="3" HorizontalAlignment="Center" Background="{color}" Opacity="0.55"/>
+                          <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="b" Property="Opacity" Value="0.85"/></Trigger>
+                            <Trigger Property="IsDragging" Value="True"><Setter TargetName="b" Property="Opacity" Value="1"/></Trigger>
+                          </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                      </Thumb.Template>
+                    </Thumb>
+                  </Track.Thumb>
+                </Track>
+                <Grid.Resources>{page.Replace("<ControlTemplate ", "<ControlTemplate x:Key=\"p\" ")}</Grid.Resources>
+              </Grid>
+            </ControlTemplate>
+            """);
+    }
+
     public static bool? Modal(Microsoft.Win32.CommonDialog d)
     {
         Busy++;

@@ -43,6 +43,14 @@ public record PanelLayout(double InnerWidth, double Gap, double BoxSize, double 
     public static double ItemsViewport(int rows, double maxHeight) =>
         Math.Clamp((int)(maxHeight / Default.ItemHeight), 1, rows) * Default.ItemHeight;
 
+    /// <summary>스크롤 위치를 행 단위로 맞춘다. 끝 가까이에서는 끝으로 간다 (마지막 행까지 보이게).</summary>
+    public static double SnapToRow(double value, double step, double max)
+    {
+        if (step <= 0) return value;
+        if (value >= max - step / 2) return max;
+        return Math.Clamp(Math.Round(value / step) * step, 0, max);
+    }
+
     static PanelLayout Make()
     {
         const double gap = 12;

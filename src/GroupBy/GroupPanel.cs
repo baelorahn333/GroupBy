@@ -61,12 +61,15 @@ partial class GroupPanel : ThemedWindow
         Left = -10000; Top = -10000;
         AllowDrop = true;
 
-        // 스크롤 막대는 숨기고 휠로만 움직인다 (칸 폭을 가리지 않게)
+        // 기본 스크롤 막대는 칸 폭을 차지하므로 숨기고, 오른쪽 여백 위에 얇은 막대를 따로 얹는다
         _scroll.Content = _root;
         _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
         _root.Margin = new Thickness(PanelLayout.Padding, 0, PanelLayout.Padding, 0);
         _scroll.Margin = new Thickness(0, 0, 0, PanelLayout.Padding); // 아래 여백은 스크롤 밖에 둔다 (다음 행이 잘려 보이지 않게)
-        _scroll.PreviewMouseWheel += (s, e) =>
+        var scrollArea = new Grid();
+        scrollArea.Children.Add(_scroll);
+        scrollArea.Children.Add(MakeScrollBar());
+        scrollArea.PreviewMouseWheel += (s, e) =>
         {
             if (_rowStep <= 0) return;
             e.Handled = true;
@@ -80,7 +83,7 @@ partial class GroupPanel : ThemedWindow
         var layout = new DockPanel();
         layout.Children.Add(_top);
         layout.Children.Add(_footer);
-        layout.Children.Add(_scroll);
+        layout.Children.Add(scrollArea);
         Shell.Child = layout;
 
         SizeChanged += (s, e) => Place();
@@ -109,6 +112,32 @@ partial class GroupPanel : ThemedWindow
 
         ShowHome();
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ConvertListGroupsIfAny));
+    }
+
+    /// <summary>내용이 넘칠 때만 오른쪽에 나타나는 스크롤 막대. 끌거나 빈 곳을 눌러 움직인다.</summary>
+    ScrollBar MakeScrollBar()
+    {
+        var bar = new ScrollBar
+        {
+            Orientation = Orientation.Vertical, Width = 11, HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 0, 2, PanelLayout.Padding), Visibility = Visibility.Collapsed,
+            Template = Ui.ScrollBarTemplate(),
+        };
+        _scroll.ScrollChanged += (s, e) =>
+        {
+            bar.Visibility = _scroll.ScrollableHeight > 0.5 ? Visibility.Visible : Visibility.Collapsed;
+            bar.Maximum = _scroll.ScrollableHeight;
+            bar.ViewportSize = _scroll.ViewportHeight;
+            bar.LargeChange = _rowStep > 0 ? _rowStep : _scroll.ViewportHeight;
+            bar.SmallChange = _rowStep > 0 ? _rowStep : 16;
+            if (Mouse.Captured is not Thumb) bar.Value = _scroll.VerticalOffset; // 끄는 동안에는 막대가 마우스를 부드럽게 따라간다
+        };
+        bar.Scroll += (s, e) =>
+        {
+            _scroll.ScrollToVerticalOffset(PanelLayout.SnapToRow(e.NewValue, _rowStep, _scroll.ScrollableHeight)); // 행이 잘려 보이지 않게
+            if (e.ScrollEventType == ScrollEventType.EndScroll) bar.Value = _scroll.VerticalOffset;
+        };
+        return bar;
     }
 
     /// <summary>
