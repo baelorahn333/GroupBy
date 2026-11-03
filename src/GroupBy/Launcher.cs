@@ -184,7 +184,10 @@ static class Launcher
             url = System.Text.Encoding.Unicode.GetString(ms.ToArray()).TrimEnd('\0').Trim();
         if (url == null && data.GetDataPresent(DataFormats.UnicodeText))
             url = ((string)data.GetData(DataFormats.UnicodeText))?.Trim().Split('\r', '\n')[0];
-        if (url != null && (url.StartsWith("http://") || url.StartsWith("https://")) && FromUrl(url) is { } item)
+        // 크롬 북마크는 제목도 함께 온다 (없으면 주소로 이름을 정한다)
+        string title = data.GetDataPresent("FileGroupDescriptorW") && data.GetData("FileGroupDescriptorW") is MemoryStream fd
+            ? SiteIcon.TitleFromDescriptor(fd.ToArray()) : null;
+        if (url != null && (url.StartsWith("http://") || url.StartsWith("https://")) && FromUrl(url, title) is { } item)
             res.Add(item);
         return res;
     }

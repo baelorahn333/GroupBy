@@ -38,6 +38,25 @@ public static partial class SiteIcon
 
     public static Uri FallbackIcon(Uri page) => new($"{page.Scheme}://{page.Authority}/favicon.ico");
 
+    /// <summary>사이트 아이콘을 저장할 파일 이름. 같은 사이트면 같은 파일이다.</summary>
+    public static string IconFileName(Uri page)
+    {
+        var bytes = System.Security.Cryptography.SHA1.HashData(System.Text.Encoding.UTF8.GetBytes(page.Host.ToLowerInvariant()));
+        return Convert.ToHexString(bytes)[..16] + ".png";
+    }
+
+    /// <summary>크롬 북마크를 끌 때 함께 오는 FILEGROUPDESCRIPTORW에서 제목을 읽는다. 없으면 null.</summary>
+    public static string? TitleFromDescriptor(byte[] data)
+    {
+        const int nameOffset = 4 + 76, descriptorEnd = 4 + 592;
+        if (data.Length < descriptorEnd) return null;
+        var name = System.Text.Encoding.Unicode.GetString(data, nameOffset, descriptorEnd - nameOffset);
+        var end = name.IndexOf('\0');
+        if (end >= 0) name = name[..end];
+        if (name.EndsWith(".url", StringComparison.OrdinalIgnoreCase)) name = name[..^4];
+        return name.Length == 0 ? null : name;
+    }
+
     /// <summary>첫 글자(대문자)와 이름마다 고정된 색.</summary>
     public static (string Letter, string Color) LetterIcon(string name)
     {

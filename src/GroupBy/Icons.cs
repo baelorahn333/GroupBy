@@ -132,6 +132,23 @@ static class Icons
     {
         var img = new System.Windows.Controls.Image { Width = size, Height = size, Stretch = Stretch.Uniform, Source = Get(it) };
         RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.HighQuality);
+        if (it.Kind == "url" && string.IsNullOrEmpty(it.IconPath)) LoadSiteIcon(it, img);
         return img;
+    }
+
+    /// <summary>글자 아이콘을 먼저 보여 주고, 사이트 아이콘을 받으면 바꿔 끼운다.</summary>
+    static async void LoadSiteIcon(Item it, System.Windows.Controls.Image img)
+    {
+        if (!Uri.TryCreate(it.Target, UriKind.Absolute, out var page)) return;
+        var path = await SiteApps.FetchIconAsync(page);
+        if (path == null) return;
+        var src = LoadFile(path);
+        if (src == null) return;
+        img.Source = src;
+        if (it.IconPath != path)
+        {
+            it.IconPath = path;
+            App.Save();
+        }
     }
 }

@@ -81,3 +81,41 @@ public class IpcTests
     [InlineData(null)]
     public void Garbage_False(string? s) => Assert.False(Ipc.TryParse(s, out _, out _));
 }
+
+public class BookmarkDropTests
+{
+    // FILEGROUPDESCRIPTORW: 항목 수(4바이트) + 항목마다 592바이트, 파일 이름은 항목의 76번째 바이트부터
+    static byte[] Descriptor(string fileName)
+    {
+        var bytes = new byte[4 + 592];
+        BitConverter.GetBytes(1).CopyTo(bytes, 0);
+        System.Text.Encoding.Unicode.GetBytes(fileName).CopyTo(bytes, 4 + 76);
+        return bytes;
+    }
+
+    [Fact]
+    public void TitleFromDescriptor_ReadsBookmarkTitle() =>
+        Assert.Equal("네이버 메일", SiteIcon.TitleFromDescriptor(Descriptor("네이버 메일.url")));
+
+    [Fact]
+    public void TitleFromDescriptor_WithoutUrlExtension() =>
+        Assert.Equal("메일", SiteIcon.TitleFromDescriptor(Descriptor("메일")));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(10)]
+    public void TitleFromDescriptor_TooShort_Null(int size) => Assert.Null(SiteIcon.TitleFromDescriptor(new byte[size]));
+
+    [Fact]
+    public void TitleFromDescriptor_Empty_Null() => Assert.Null(SiteIcon.TitleFromDescriptor(new byte[4 + 592]));
+
+    [Fact]
+    public void IconFileName_SameHostSameFile()
+    {
+        var a = SiteIcon.IconFileName(new Uri("https://www.naver.com/a"));
+        Assert.Equal(a, SiteIcon.IconFileName(new Uri("https://www.naver.com/b?x=1")));
+        Assert.NotEqual(a, SiteIcon.IconFileName(new Uri("https://youtube.com/")));
+        Assert.EndsWith(".png", a);
+        Assert.DoesNotContain(":", a);
+    }
+}
