@@ -12,7 +12,7 @@ partial class GroupPanel
     string _newName = "새 그룹";
     bool _newIsFolder;
     bool _newExisting;       // 기존 폴더 연결
-    string _newPickedParent; // 새 폴더를 만들 곳 (null이면 C:GroupBy)
+    string _newPickedParent; // 새 폴더를 만들 곳 (null이면 C:\GroupBy)
     string _newPickedFolder; // 연결할 폴더
 
     static string SystemDrive => Path.GetPathRoot(Environment.SystemDirectory);
