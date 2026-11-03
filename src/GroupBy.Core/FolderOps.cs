@@ -42,7 +42,7 @@ public static class FolderOps
     }
 
     /// <summary>폴더 그룹에 놓인 것을 어떻게 할지. 프로그램은 옮기면 망가지므로 바로가기만 만든다.</summary>
-    public static DropAction Classify(string path, string folder)
+    public static DropAction Classify(string path, string folder, IEnumerable<string>? desktops = null)
     {
         var src = Path.GetFullPath(path).TrimEnd('\\');
         var dst = Path.GetFullPath(folder).TrimEnd('\\');
@@ -52,7 +52,8 @@ public static class FolderOps
         return Path.GetExtension(path).ToLowerInvariant() switch
         {
             ".exe" or ".msi" or ".bat" or ".cmd" => DropAction.Shortcut,
-            ".lnk" or ".url" => DropAction.CopyAsIs,
+            // 바로 가기는 다른 곳의 것을 빼앗지 않고 복사하지만, 바탕화면에 있으면 바탕화면을 비우려고 옮긴다
+            ".lnk" or ".url" => desktops != null && Storage.IsOnDesktop(src, desktops) ? DropAction.Transfer : DropAction.CopyAsIs,
             _ => DropAction.Transfer,
         };
     }

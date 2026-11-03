@@ -102,11 +102,12 @@ partial class GroupPanel : ThemedWindow
         Drop += OnDrop;
         MouseRightButtonUp += (s, e) =>
         {
-            if (_open is { IsFolder: false } g)
+            if (_open is { } g)
                 PopupMenu.ShowAt(MouseDip(), new List<Mi> { Mi.Of("사이트 추가", () => AddSite(g)) });
         };
 
         ShowHome();
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ConvertListGroupsIfAny));
     }
 
     /// <summary>
@@ -465,6 +466,7 @@ partial class GroupPanel : ThemedWindow
         SettingRow("아이콘 배열", Cfg.PreviewGrid.ToString(), () => ChooseGrid("아이콘 배열", Cfg.PreviewGrid, g => Cfg.PreviewGrid = g,
             new[] { new GridSize(2, 2), new GridSize(3, 3), new GridSize(4, 4) }, GridSize.MaxPreview));
         SettingRow("그룹을 열었을 때 아이콘 배열", Cfg.ItemGrid.ToString(), () => ChooseGrid("그룹을 열었을 때 아이콘 배열", Cfg.ItemGrid, g => Cfg.ItemGrid = g));
+        SettingRow("저장소", Cfg.StoragePath.Length > 0 ? FolderOps.Trail(Cfg.StoragePath) : "없음", () => { if (PickStorage() != null) ShowSettings(); });
         var recent = App.Undo.Entries.Take(10).ToList();
         SettingRow("최근 이동 실행 취소", recent.Count == 0 ? "없음" : $"{recent.Count}건", () =>
         {
@@ -626,8 +628,16 @@ partial class GroupPanel : ThemedWindow
         if (Launcher.FromUrl(address) is not { } it) { Dlg.Info("주소를 확인하십시오."); return; }
         var name = Dlg.Input("사이트 이름", it.Name);
         if (name != null) it.Name = name;
-        g.Items.Add(it);
-        App.Save();
+        if (g.IsFolder)
+        {
+            try { Exporter.WriteUrlFile(it, g.FolderPath); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Dlg.Info("사이트를 추가할 수 없습니다.\n" + e.Message); return; }
+        }
+        else
+        {
+            g.Items.Add(it);
+            App.Save();
+        }
         ShowGroup(g);
     }
 
@@ -655,9 +665,11 @@ partial class GroupPanel : ThemedWindow
             Mi.Of("열기", () => ShowGroup(g)),
             Mi.Of("이름 변경", () => Rename(g)),
         };
+        menu.Add(Mi.Of("사이트 추가", () => AddSite(g)));
+        if (g.IsFolder && Storage.IsOnDesktop(g.FolderPath, Launcher.Desktops) && Directory.Exists(g.FolderPath))
+            menu.Add(Mi.Of("저장소로 이동", () => MoveGroupToStorage(g), note: "폴더를 옮겨 바탕화면에서 없앱니다."));
         if (!g.IsFolder)
         {
-            menu.Add(Mi.Of("사이트 추가", () => AddSite(g)));
             menu.Add(Mi.Line());
             menu.Add(Mi.Of("폴더로 내보내기", () => Export(g, zip: false), note: "파일을 새 폴더에 복사합니다."));
             menu.Add(Mi.Of("압축 파일로 내보내기", () => Export(g, zip: true), note: "파일을 zip 하나로 묶습니다."));
@@ -743,6 +755,10 @@ partial class GroupPanel : ThemedWindow
             _ => $"폴더 그룹 {added.Count}개를 추가했습니다.",
         };
         ShowToast(text, null, null);
+
+        // 바탕화면 폴더는 저장소로 옮겨 바탕화면에서 없앨지 묻는다
+        foreach (var g in added.Where(g => Storage.IsOnDesktop(g.FolderPath, Launcher.Desktops)))
+            MoveGroupToStorage(g);
     }
 
     void OnDrop(object sender, DragEventArgs e)

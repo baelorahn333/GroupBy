@@ -61,6 +61,7 @@ public static class Store
     static Config Normalize(Config c)
     {
         var defaults = new Config();
+        c.StoragePath ??= "";
         c.Groups = (c.Groups ?? new()).Where(g => g != null).ToList();
         foreach (var g in c.Groups)
         {

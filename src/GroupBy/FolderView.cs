@@ -143,7 +143,7 @@ partial class GroupPanel
                     failed.Add($"{Path.GetFileName(p.TrimEnd('\\'))}: 보호된 폴더이므로 추가할 수 없습니다.");
                     continue;
                 }
-                switch (FolderOps.Classify(p, g.FolderPath))
+                switch (FolderOps.Classify(p, g.FolderPath, Launcher.Desktops))
                 {
                     case DropAction.Transfer: toTransfer.Add(p); break;
                     case DropAction.CopyAsIs:

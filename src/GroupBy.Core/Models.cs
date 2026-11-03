@@ -39,5 +39,7 @@ public class Config
     public GridSize ItemGrid { get; set; } = new(4, 4);
     /// <summary>그룹 칸 안에 보이는 미리보기 아이콘 배열</summary>
     public GridSize PreviewGrid { get; set; } = new(2, 2);
+    /// <summary>그룹 폴더를 만드는 저장소. 비어 있으면 처음 그룹을 만들 때 묻는다.</summary>
+    public string StoragePath { get; set; } = "";
     public List<Group> Groups { get; set; } = new();
 }
