@@ -75,6 +75,7 @@ public static class Store
         if (string.IsNullOrWhiteSpace(c.Skin)) c.Skin = defaults.Skin;
         if (c.GroupGrid is not { IsValid: true }) c.GroupGrid = defaults.GroupGrid;
         if (c.ItemGrid is not { IsValid: true }) c.ItemGrid = defaults.ItemGrid;
+        if (c.PreviewGrid is not { IsValid: true, IsSingleRow: false, Columns: <= GridSize.MaxPreview, Rows: <= GridSize.MaxPreview }) c.PreviewGrid = defaults.PreviewGrid;
         return c;
     }
 }

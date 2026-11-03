@@ -37,5 +37,7 @@ public class Config
     public GridSize GroupGrid { get; set; } = new(3, 3);
     /// <summary>그룹 안 아이콘 배열</summary>
     public GridSize ItemGrid { get; set; } = new(4, 4);
+    /// <summary>그룹 칸 안에 보이는 미리보기 아이콘 배열</summary>
+    public GridSize PreviewGrid { get; set; } = new(2, 2);
     public List<Group> Groups { get; set; } = new();
 }

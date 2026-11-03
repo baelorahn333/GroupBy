@@ -151,9 +151,10 @@ partial class GroupPanel : ThemedWindow
 
     FrameworkElement GroupTile(Group g)
     {
-        var minis = new UniformGrid { Columns = 2, Rows = 2, Margin = new Thickness(L.BoxSize * 0.08) };
-        foreach (var it in ItemsOf(g).Take(4))
-            minis.Children.Add(new Border { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Child = Icons.Element(it, L.MiniIcon) });
+        var pg = Cfg.PreviewGrid;
+        var minis = new UniformGrid { Columns = pg.Columns, Rows = pg.Rows, Margin = new Thickness(L.BoxSize * 0.08) };
+        foreach (var it in ItemsOf(g).Take(pg.Columns * pg.Rows))
+            minis.Children.Add(new Border { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Child = Icons.Element(it, PanelLayout.PreviewIcon(pg)) });
 
         var name = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(-6, 8, -6, 0) };
         if (g.IsFolder)
@@ -422,7 +423,9 @@ partial class GroupPanel : ThemedWindow
         _top.Children.Add(Header("설정", ShowHome, "그룹 목록"));
 
         SettingRow("그룹 배열", Cfg.GroupGrid.ToString(), () => ChooseGrid("그룹 배열", Cfg.GroupGrid, g => Cfg.GroupGrid = g));
-        SettingRow("그룹 안 아이콘 배열", Cfg.ItemGrid.ToString(), () => ChooseGrid("아이콘 배열", Cfg.ItemGrid, g => Cfg.ItemGrid = g));
+        SettingRow("그룹 칸 아이콘 배열", Cfg.PreviewGrid.ToString(), () => ChooseGrid("그룹 칸 아이콘 배열", Cfg.PreviewGrid, g => Cfg.PreviewGrid = g,
+            new[] { new GridSize(2, 2), new GridSize(3, 3), new GridSize(4, 4) }, GridSize.MaxPreview));
+        SettingRow("그룹을 열었을 때 아이콘 배열", Cfg.ItemGrid.ToString(), () => ChooseGrid("그룹을 열었을 때 아이콘 배열", Cfg.ItemGrid, g => Cfg.ItemGrid = g));
         var recent = App.Undo.Entries.Take(10).ToList();
         SettingRow("최근 이동 실행 취소", recent.Count == 0 ? "없음" : $"{recent.Count}건", () =>
         {
@@ -512,7 +515,7 @@ partial class GroupPanel : ThemedWindow
     }
 
     /// <summary>배열 고르기: 자주 쓰는 배열 또는 직접 입력.</summary>
-    void ChooseGrid(string title, GridSize current, Action<GridSize> apply)
+    void ChooseGrid(string title, GridSize current, Action<GridSize> apply, GridSize[] presets = null, int maxSize = 0)
     {
         void Set(GridSize g)
         {
@@ -520,15 +523,15 @@ partial class GroupPanel : ThemedWindow
             App.Save();
             ShowSettings();
         }
-        var menu = new[] { GridSize.SingleRow, new GridSize(3, 3), new GridSize(4, 4), new GridSize(5, 5) }
+        var menu = (presets ?? new[] { GridSize.SingleRow, new GridSize(3, 3), new GridSize(4, 4), new GridSize(5, 5) })
             .Select(g => Mi.Of(g.ToString(), () => Set(g), check: g == current)).ToList();
         menu.Add(Mi.Line());
         menu.Add(Mi.Of("직접 입력...", () =>
         {
             var text = Dlg.Input(title + " (열×행, 예: 6x2)", current.IsSingleRow ? "6x2" : $"{current.Columns}x{current.Rows}");
             if (text == null) return;
-            if (GridSize.TryParse(text, out var g)) Set(g);
-            else Dlg.Info($"배열을 확인하십시오. 열은 1~{GridSize.MaxColumns}, 행은 1~{GridSize.MaxRows}까지 입력할 수 있습니다.");
+            if (GridSize.TryParse(text, out var g) && (maxSize == 0 || (g.Columns <= maxSize && g.Rows <= maxSize))) Set(g);
+            else Dlg.Info($"배열을 확인하십시오. 열은 1~{(maxSize > 0 ? maxSize : GridSize.MaxColumns)}, 행은 1~{(maxSize > 0 ? maxSize : GridSize.MaxRows)}까지 입력할 수 있습니다.");
         }));
         PopupMenu.ShowAt(MouseDip(), menu);
     }

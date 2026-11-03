@@ -20,6 +20,9 @@ public record PanelLayout(double InnerWidth, double Gap, double BoxSize, double 
     public static int MaxGroupColumns(double screenWidth) => Math.Max(1, (int)((screenWidth - Padding * 2 + Default.Gap) / (Default.BoxSize + Default.Gap)));
     public static int MaxItemColumns(double screenWidth) => Math.Max(1, (int)((screenWidth - Padding * 2 + ItemOverhang * 2) / Default.ItemWidth));
 
+    /// <summary>그룹 칸 안 미리보기 아이콘 크기 (2×2가 기본 크기)</summary>
+    public static double PreviewIcon(GridSize g) => Math.Floor(Default.BoxSize * 0.84 / Math.Max(g.Columns, g.Rows) * 0.8);
+
     /// <summary>그룹 칸 rows행이 보이는 스크롤 영역 높이</summary>
     public static double GroupViewport(int rows) => rows * Default.TileHeight + (rows - 1) * Default.Gap + Padding;
 
@@ -31,7 +34,7 @@ public record PanelLayout(double InnerWidth, double Gap, double BoxSize, double 
         const double gap = 12;
         double inner = Width - Padding * 2;
         double box = (inner - gap * 2) / 3;
-        double mini = Math.Floor(box * 0.38 - 4);
+        double mini = Math.Floor(box * 0.84 / 2 * 0.8);
         double itemW = (inner + ItemOverhang * 2) / 4;
         double icon = Math.Min(52, Math.Floor(itemW - 26));
         return new PanelLayout(inner, gap, box, box + 26, mini, itemW, icon + 36, icon);

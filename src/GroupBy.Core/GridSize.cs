@@ -3,7 +3,7 @@ namespace GroupBy;
 /// <summary>칸 배열: 열×행. 행을 넘는 항목은 스크롤한다. Columns가 0이면 가로 한 줄(항목 수만큼 열).</summary>
 public record GridSize(int Columns, int Rows)
 {
-    public const int MaxColumns = 12, MaxRows = 30;
+    public const int MaxColumns = 12, MaxRows = 30, MaxPreview = 6;
 
     public static GridSize SingleRow { get; } = new(0, 1);
 

@@ -95,3 +95,50 @@ public class LayoutChoiceTests
         Assert.Equal(sub ? Path.Combine(t.Path, "폴더") : t.Path, r);
     }
 }
+
+public class PreviewGridTests
+{
+    [Fact]
+    public void Default_IsTwoByTwo_SameIconSizeAsBefore()
+    {
+        Assert.Equal(new GridSize(2, 2), new Config().PreviewGrid);
+        Assert.Equal(PanelLayout.Default.MiniIcon, PanelLayout.PreviewIcon(new GridSize(2, 2)));
+    }
+
+    [Theory]
+    [InlineData(2, 2)]
+    [InlineData(3, 3)]
+    [InlineData(4, 4)]
+    [InlineData(6, 6)]
+    [InlineData(4, 1)]
+    public void PreviewIcon_FitsInsideBox(int c, int r)
+    {
+        var icon = PanelLayout.PreviewIcon(new GridSize(c, r));
+        Assert.True(icon >= 8);
+        Assert.True(icon * Math.Max(c, r) < PanelLayout.Default.BoxSize);
+    }
+
+    [Fact]
+    public void BiggerGrid_SmallerIcons() =>
+        Assert.True(PanelLayout.PreviewIcon(new GridSize(4, 4)) < PanelLayout.PreviewIcon(new GridSize(3, 3)));
+
+    [Theory]
+    [InlineData(7, 7)]
+    [InlineData(0, 1)]
+    public void Load_TooBigOrSingleRow_FallsBack(int c, int r)
+    {
+        using var t = new TempDir();
+        var p = new Paths(t.Path); p.EnsureDirs();
+        File.WriteAllText(p.ConfigFile, "{\"PreviewGrid\":{\"Columns\":" + c + ",\"Rows\":" + r + "}}");
+        Assert.Equal(new GridSize(2, 2), Store.Load(p).PreviewGrid);
+    }
+
+    [Fact]
+    public void RoundTrip()
+    {
+        using var t = new TempDir();
+        var p = new Paths(t.Path); p.EnsureDirs();
+        Store.Save(new Config { PreviewGrid = new GridSize(3, 3) }, p);
+        Assert.Equal(new GridSize(3, 3), Store.Load(p).PreviewGrid);
+    }
+}
