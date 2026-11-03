@@ -43,6 +43,21 @@ public record PanelLayout(double InnerWidth, double Gap, double BoxSize, double 
     public static double ItemsViewport(int rows, double maxHeight) =>
         Math.Clamp((int)(maxHeight / Default.ItemHeight), 1, rows) * Default.ItemHeight;
 
+    /// <summary>
+    /// 크게 보기 배열: 아이콘이 한눈에 다 보이고 창이 화면처럼 가로로 긴 모양이 되는 열·행 수.
+    /// 화면에 다 들어가지 않을 만큼 많으면 가장 넓게 펴고 넘치는 행은 스크롤한다.
+    /// </summary>
+    public static (int Columns, int Rows) ExpandedGrid(int count, double screenWidth, double availableHeight)
+    {
+        if (count <= 0) return (1, 1);
+        int maxCols = MaxItemColumns(screenWidth);
+        int maxRows = Math.Max(1, (int)(availableHeight / Default.ItemHeight));
+        int cols = (int)Math.Ceiling(Math.Sqrt(count * 1.6 * Default.ItemHeight / Default.ItemWidth));
+        if (Math.Ceiling((double)count / cols) > maxRows) cols = (int)Math.Ceiling((double)count / maxRows);
+        cols = Math.Clamp(cols, 1, Math.Min(count, maxCols));
+        return (cols, (int)Math.Ceiling((double)count / cols));
+    }
+
     /// <summary>스크롤 위치를 행 단위로 맞춘다. 끝 가까이에서는 끝으로 간다 (마지막 행까지 보이게).</summary>
     public static double SnapToRow(double value, double step, double max)
     {

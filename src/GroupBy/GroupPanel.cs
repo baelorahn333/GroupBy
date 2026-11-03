@@ -28,6 +28,8 @@ partial class GroupPanel : ThemedWindow
     readonly StackPanel _footer = new(); // 스크롤 밖: 확인 카드, 알림 줄
     Group _open; // null이면 그룹 목록 화면
     bool _atHome = true;
+    Group _expandedGroup; // 크게 보기 중인 그룹
+    const double ExpandedChromeHeight = 90; // 크게 보기에서 제목 줄과 아래 여백이 차지하는 높이
     bool _closed;
     int _itemColumns = 4;
     double _rowStep; // 휠 한 칸에 움직일 높이 (0이면 기본 스크롤)
@@ -128,7 +130,7 @@ partial class GroupPanel : ThemedWindow
         };
         _scroll.ScrollChanged += (s, e) =>
         {
-            bar.Visibility = _scroll.ScrollableHeight > 0.5 ? Visibility.Visible : Visibility.Collapsed;
+            bar.Visibility = _scroll.ScrollableHeight > 1 ? Visibility.Visible : Visibility.Collapsed; // 화면 배율로 생기는 1 미만의 차이는 넘친 것이 아니다
             bar.Maximum = _scroll.ScrollableHeight;
             bar.ViewportSize = _scroll.ViewportHeight;
             bar.LargeChange = _rowStep > 0 ? _rowStep : _scroll.ViewportHeight;
@@ -187,6 +189,7 @@ partial class GroupPanel : ThemedWindow
     // ───────── 그룹 목록 화면 ─────────
     public void ShowHome()
     {
+        _expandedGroup = null;
         _pending = null;
         HideToast();
         ClearView(atHome: true);
@@ -362,10 +365,21 @@ partial class GroupPanel : ThemedWindow
     /// <summary>항목 배열에 맞춰 창 폭과 보이는 행 수를 정한다.</summary>
     void SizeForItems(int count)
     {
+        _rowStep = L.ItemHeight;
+        if (_expandedGroup == _open && _open != null)
+        {
+            // 크게 보기: 제목 줄과 위아래 여백을 뺀 화면 높이 안에서 아이콘이 다 보이게 한다
+            var area = SystemParameters.WorkArea;
+            var available = area.Height - PanelLayout.ScreenMargin * 2 - ExpandedChromeHeight;
+            var (columns, rows) = PanelLayout.ExpandedGrid(count, area.Width, available);
+            _itemColumns = columns;
+            SetWidth(Math.Max(NarrowestWidth, PanelLayout.ItemsWidth(columns)));
+            _scroll.MaxHeight = PanelLayout.ItemsViewport(rows, available);
+            return;
+        }
         _itemColumns = Cfg.ItemGrid.ColumnsFor(count, PanelLayout.MaxItemColumns(SystemParameters.WorkArea.Width));
         SetWidth(Math.Max(NarrowestWidth, PanelLayout.ItemsWidth(_itemColumns)));
         _scroll.MaxHeight = PanelLayout.ItemsViewport(Cfg.ItemGrid.Rows, _scroll.MaxHeight);
-        _rowStep = L.ItemHeight;
     }
 
     FrameworkElement ItemGrid(Group g, List<Item> items)

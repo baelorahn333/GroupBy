@@ -21,9 +21,15 @@ partial class GroupPanel
     {
         var header = Header(g.Name, ShowHome, "그룹 목록", () => Rename(g));
         var openBtn = Ui.Button(Ui.Glyph(Ui.GlyphFolder, 16, 1.6), 36, 36, 10, () => OpenFolder(g), "폴더 열기");
-        openBtn.Margin = new Thickness(0, -6, -9, -6);
+        openBtn.Margin = new Thickness(0, -6, 0, -6);
         DockPanel.SetDock(openBtn, Dock.Right);
         header.Children.Insert(0, openBtn);
+        bool expanded = _expandedGroup == g;
+        var expandBtn = Ui.Button(Ui.Glyph(expanded ? Ui.GlyphRestore : Ui.GlyphMaximize, 15, 1.6), 36, 36, 10,
+            () => { _expandedGroup = expanded ? null : g; ShowGroup(g); }, expanded ? "원래 크기로" : "크게 보기");
+        expandBtn.Margin = new Thickness(0, -6, -9, -6);
+        DockPanel.SetDock(expandBtn, Dock.Right);
+        header.Children.Insert(0, expandBtn);
         header.Margin = new Thickness(0, 0, 0, 4);
         _top.Children.Add(header);
 
