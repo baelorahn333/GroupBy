@@ -101,6 +101,20 @@ static class Ui
         return b;
     }
 
+    /// <summary>두 번 눌러야 동작하게 한다. 화면이 바뀌어도 뒤따르는 버튼 놓기가 새 화면을 누르지 않도록 놓을 때 실행한다.</summary>
+    public static void OnDoubleClick(FrameworkElement element, Action action)
+    {
+        bool armed = false;
+        element.MouseLeftButtonDown += (s, e) => armed = e.ClickCount == 2;
+        element.MouseLeftButtonUp += (s, e) =>
+        {
+            if (!armed) return;
+            armed = false;
+            e.Handled = true;
+            action();
+        };
+    }
+
     /// <summary>둥근 글자 버튼. primary면 글자색 바탕.</summary>
     public static Border Pill(string text, bool primary, Action click)
     {

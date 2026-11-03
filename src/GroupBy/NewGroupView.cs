@@ -87,6 +87,12 @@ partial class GroupPanel
         }
         ShowPath();
         tb.TextChanged += (s, e) => { _newName = tb.Text; ShowPath(); };
+        tb.KeyDown += (s, e) =>
+        {
+            if (e.Key != System.Windows.Input.Key.Enter) return;
+            e.Handled = true;
+            CreateNewGroup();
+        };
 
         var buttons = new UniformGrid { Columns = 2, Margin = new Thickness(-4, 0, -4, 0) };
         var cancel = Ui.Pill("취소", false, ShowHome);
@@ -127,7 +133,7 @@ partial class GroupPanel
         }
         Cfg.Groups.Add(g);
         App.Save();
-        ShowGroup(g);
+        ShowHome();
     }
 
     static FrameworkElement KindCard(string title, string note, string glyph, bool selected, Action pick)

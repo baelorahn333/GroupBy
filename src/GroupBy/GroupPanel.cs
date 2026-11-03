@@ -211,7 +211,8 @@ partial class GroupPanel : ThemedWindow
         stack.Children.Add(Ui.TileBox(L.BoxSize, L.BoxSize, Ui.S.TileRadius, minis));
         stack.Children.Add(name);
 
-        var tile = Ui.Button(stack, L.BoxSize, L.TileHeight, 0, () => ShowGroup(g), g.IsFolder ? g.FolderPath : null);
+        var tile = Ui.Button(stack, L.BoxSize, L.TileHeight, 0, null, g.IsFolder ? g.FolderPath : null);
+        Ui.OnDoubleClick(tile, () => ShowGroup(g));
         tile.Margin = new Thickness(0, 0, L.Gap, L.Gap);
         tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), GroupMenu(g)); };
 
@@ -311,7 +312,8 @@ partial class GroupPanel : ThemedWindow
         stack.Children.Add(name);
 
         bool exists = Launcher.Exists(it);
-        var tile = Ui.Button(stack, L.ItemWidth, L.ItemHeight, 12, () => Open(g, it), exists ? it.Target : "원본을 찾을 수 없습니다.");
+        var tile = Ui.Button(stack, L.ItemWidth, L.ItemHeight, 12, null, exists ? it.Target : "원본을 찾을 수 없습니다.");
+        Ui.OnDoubleClick(tile, () => Open(g, it));
         if (!exists) tile.Opacity = 0.5;
         tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), ItemMenu(g, it)); };
 
