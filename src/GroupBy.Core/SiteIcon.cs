@@ -61,7 +61,7 @@ public static partial class SiteIcon
     /// <summary>크롬 북마크를 끌 때 함께 오는 FILEGROUPDESCRIPTORW에서 제목을 읽는다. 없으면 null.</summary>
     public static string? TitleFromDescriptor(byte[] data)
     {
-        const int nameOffset = 4 + 76, descriptorEnd = 4 + 592;
+        const int nameOffset = 4 + 72, descriptorEnd = 4 + 592; // 항목 수 + FILEDESCRIPTORW
         if (data.Length < descriptorEnd) return null;
         var name = System.Text.Encoding.Unicode.GetString(data, nameOffset, descriptorEnd - nameOffset);
         var end = name.IndexOf('\0');

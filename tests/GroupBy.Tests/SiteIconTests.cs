@@ -84,12 +84,12 @@ public class IpcTests
 
 public class BookmarkDropTests
 {
-    // FILEGROUPDESCRIPTORW: 항목 수(4바이트) + 항목마다 592바이트, 파일 이름은 항목의 76번째 바이트부터
+    // FILEGROUPDESCRIPTORW: 항목 수(4바이트) + 항목마다 592바이트, 파일 이름은 항목의 72번째 바이트부터 (앞 필드 합: 4+16+8+8+4+8+8+8+4+4)
     static byte[] Descriptor(string fileName)
     {
         var bytes = new byte[4 + 592];
         BitConverter.GetBytes(1).CopyTo(bytes, 0);
-        System.Text.Encoding.Unicode.GetBytes(fileName).CopyTo(bytes, 4 + 76);
+        System.Text.Encoding.Unicode.GetBytes(fileName).CopyTo(bytes, 4 + 72);
         return bytes;
     }
 
