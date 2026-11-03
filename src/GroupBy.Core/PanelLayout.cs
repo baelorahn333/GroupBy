@@ -31,11 +31,16 @@ public record PanelLayout(double InnerWidth, double Gap, double BoxSize, double 
         return ((Default.BoxSize - pad * 2 - (n - 1) * gap) / n, gap, pad);
     }
 
-    /// <summary>그룹 칸 rows행이 보이는 스크롤 영역 높이</summary>
-    public static double GroupViewport(int rows) => rows * Default.TileHeight + (rows - 1) * Default.Gap + Padding;
+    /// <summary>그룹 칸 rows행이 잘리지 않고 보이는 스크롤 영역 높이 (maxHeight를 넘으면 행 수를 줄인다)</summary>
+    public static double GroupViewport(int rows, double maxHeight)
+    {
+        int fit = Math.Clamp((int)((maxHeight + Default.Gap) / (Default.TileHeight + Default.Gap)), 1, rows);
+        return fit * Default.TileHeight + (fit - 1) * Default.Gap;
+    }
 
-    /// <summary>항목 rows행이 보이는 스크롤 영역 높이</summary>
-    public static double ItemsViewport(int rows) => rows * Default.ItemHeight + Padding;
+    /// <summary>항목 rows행이 잘리지 않고 보이는 스크롤 영역 높이 (maxHeight를 넘으면 행 수를 줄인다)</summary>
+    public static double ItemsViewport(int rows, double maxHeight) =>
+        Math.Clamp((int)(maxHeight / Default.ItemHeight), 1, rows) * Default.ItemHeight;
 
     static PanelLayout Make()
     {

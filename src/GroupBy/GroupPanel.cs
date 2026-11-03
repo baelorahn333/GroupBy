@@ -28,6 +28,7 @@ partial class GroupPanel : ThemedWindow
     Group _open; // null이면 그룹 목록 화면
     bool _atHome = true;
     int _itemColumns = 4;
+    double _rowStep; // 휠 한 칸에 움직일 높이 (0이면 기본 스크롤)
 
     static Config Cfg => App.Cfg;
     static PanelLayout L => PanelLayout.Default;
@@ -57,7 +58,14 @@ partial class GroupPanel : ThemedWindow
         // 스크롤 막대는 숨기고 휠로만 움직인다 (칸 폭을 가리지 않게)
         _scroll.Content = _root;
         _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
-        _root.Margin = new Thickness(PanelLayout.Padding, 0, PanelLayout.Padding, PanelLayout.Padding);
+        _root.Margin = new Thickness(PanelLayout.Padding, 0, PanelLayout.Padding, 0);
+        _scroll.Margin = new Thickness(0, 0, 0, PanelLayout.Padding); // 아래 여백은 스크롤 밖에 둔다 (다음 행이 잘려 보이지 않게)
+        _scroll.PreviewMouseWheel += (s, e) =>
+        {
+            if (_rowStep <= 0) return;
+            e.Handled = true;
+            _scroll.ScrollToVerticalOffset(_scroll.VerticalOffset - Math.Sign(e.Delta) * _rowStep); // 휠 한 칸에 한 행씩
+        };
         _top.Margin = new Thickness(PanelLayout.Padding, PanelLayout.Padding, PanelLayout.Padding, 0);
         DockPanel.SetDock(_top, Dock.Top);
         _footer.Margin = new Thickness(PanelLayout.Padding, -PanelLayout.Padding, PanelLayout.Padding, PanelLayout.Padding);
@@ -157,7 +165,8 @@ partial class GroupPanel : ThemedWindow
         var area = SystemParameters.WorkArea.Width;
         int cols = Cfg.GroupGrid.ColumnsFor(Cfg.Groups.Count, PanelLayout.MaxGroupColumns(area));
         Width = Math.Max(MinWidth, PanelLayout.GroupWidth(cols));
-        _scroll.MaxHeight = Math.Min(_scroll.MaxHeight, PanelLayout.GroupViewport(Cfg.GroupGrid.Rows));
+        _scroll.MaxHeight = PanelLayout.GroupViewport(Cfg.GroupGrid.Rows, _scroll.MaxHeight);
+        _rowStep = L.TileHeight + L.Gap;
         var grid = new WrapPanel { Width = cols * (L.BoxSize + L.Gap), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
         foreach (var g in Cfg.Groups) grid.Children.Add(GroupTile(g));
         
@@ -269,7 +278,8 @@ partial class GroupPanel : ThemedWindow
     {
         _itemColumns = Cfg.ItemGrid.ColumnsFor(count, PanelLayout.MaxItemColumns(SystemParameters.WorkArea.Width));
         Width = Math.Max(MinWidth, PanelLayout.ItemsWidth(_itemColumns));
-        _scroll.MaxHeight = Math.Min(_scroll.MaxHeight, PanelLayout.ItemsViewport(Cfg.ItemGrid.Rows));
+        _scroll.MaxHeight = PanelLayout.ItemsViewport(Cfg.ItemGrid.Rows, _scroll.MaxHeight);
+        _rowStep = L.ItemHeight;
     }
 
     FrameworkElement ItemGrid(Group g, List<Item> items)
@@ -744,6 +754,7 @@ partial class GroupPanel : ThemedWindow
         Width = PanelLayout.Width;
         _scroll.MaxHeight = SystemParameters.PrimaryScreenHeight * 0.75;
         _scroll.ScrollToTop();
+        _rowStep = 0;
     }
 
     /// <summary>뒤로 버튼 + 제목. onTitle을 주면 제목을 눌러 이름을 바꿀 수 있다.</summary>

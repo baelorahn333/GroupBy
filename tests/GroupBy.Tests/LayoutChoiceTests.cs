@@ -168,3 +168,23 @@ public class PreviewSpacingTests
         Assert.True(s4.Pad < s2.Pad);
     }
 }
+
+public class WholeRowsTests
+{
+    [Fact]
+    public void Viewport_HoldsExactlyWholeRows()
+    {
+        var l = PanelLayout.Default;
+        Assert.Equal(4 * l.TileHeight + 3 * l.Gap, PanelLayout.GroupViewport(4, 10000));
+        Assert.Equal(4 * l.ItemHeight, PanelLayout.ItemsViewport(4, 10000));
+    }
+
+    [Fact]
+    public void Viewport_TooTall_ShowsFewerWholeRows()
+    {
+        var l = PanelLayout.Default;
+        Assert.Equal(2 * l.ItemHeight, PanelLayout.ItemsViewport(30, 2.5 * l.ItemHeight));
+        Assert.Equal(2 * l.TileHeight + l.Gap, PanelLayout.GroupViewport(30, 2.9 * l.TileHeight));
+        Assert.Equal(l.ItemHeight, PanelLayout.ItemsViewport(3, 1)); // 최소 한 행
+    }
+}
