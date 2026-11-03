@@ -142,3 +142,29 @@ public class PreviewGridTests
         Assert.Equal(new GridSize(3, 3), Store.Load(p).PreviewGrid);
     }
 }
+
+public class PreviewSpacingTests
+{
+    [Theory]
+    [InlineData(2, 2)]
+    [InlineData(3, 3)]
+    [InlineData(4, 4)]
+    [InlineData(6, 6)]
+    [InlineData(4, 2)]
+    public void IconsAndGapsFillBox_EvenMargins(int c, int r)
+    {
+        var (icon, gap, pad) = PanelLayout.PreviewSpacing(new GridSize(c, r));
+        int n = Math.Max(c, r);
+        Assert.Equal(PanelLayout.Default.BoxSize, pad * 2 + n * icon + (n - 1) * gap, 3);
+        Assert.True(pad >= gap); // 가장자리 여백이 아이콘 사이보다 좁지 않다
+    }
+
+    [Fact]
+    public void BiggerGrid_SmallerGapsAndMargins()
+    {
+        var s2 = PanelLayout.PreviewSpacing(new GridSize(2, 2));
+        var s4 = PanelLayout.PreviewSpacing(new GridSize(4, 4));
+        Assert.True(s4.Gap < s2.Gap);
+        Assert.True(s4.Pad < s2.Pad);
+    }
+}

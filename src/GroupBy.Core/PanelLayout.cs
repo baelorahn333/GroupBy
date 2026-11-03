@@ -21,7 +21,15 @@ public record PanelLayout(double InnerWidth, double Gap, double BoxSize, double 
     public static int MaxItemColumns(double screenWidth) => Math.Max(1, (int)((screenWidth - Padding * 2 + ItemOverhang * 2) / Default.ItemWidth));
 
     /// <summary>그룹 칸 안 미리보기 아이콘 크기 (2×2가 기본 크기)</summary>
-    public static double PreviewIcon(GridSize g) => Math.Floor(Default.BoxSize * 0.84 / Math.Max(g.Columns, g.Rows) * 0.8);
+    public static double PreviewIcon(GridSize g) => PreviewSpacing(g).Icon;
+
+    /// <summary>그룹 칸 안 아이콘 크기·간격·가장자리 여백. 배열이 촘촘할수록 간격과 여백도 함께 줄어 상자를 고르게 채운다.</summary>
+    public static (double Icon, double Gap, double Pad) PreviewSpacing(GridSize g)
+    {
+        int n = Math.Max(g.Columns, g.Rows);
+        double gap = 14.0 / n, pad = 6 + 9.0 / n;
+        return ((Default.BoxSize - pad * 2 - (n - 1) * gap) / n, gap, pad);
+    }
 
     /// <summary>그룹 칸 rows행이 보이는 스크롤 영역 높이</summary>
     public static double GroupViewport(int rows) => rows * Default.TileHeight + (rows - 1) * Default.Gap + Padding;

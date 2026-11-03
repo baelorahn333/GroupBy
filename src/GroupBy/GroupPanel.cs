@@ -152,9 +152,15 @@ partial class GroupPanel : ThemedWindow
     FrameworkElement GroupTile(Group g)
     {
         var pg = Cfg.PreviewGrid;
-        var minis = new UniformGrid { Columns = pg.Columns, Rows = pg.Rows, Margin = new Thickness(L.BoxSize * 0.08) };
+        var (miniIcon, miniGap, _) = PanelLayout.PreviewSpacing(pg);
+        var minis = new UniformGrid
+        {
+            Columns = pg.Columns, Rows = pg.Rows,
+            Width = pg.Columns * (miniIcon + miniGap), Height = pg.Rows * (miniIcon + miniGap),
+            HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+        };
         foreach (var it in ItemsOf(g).Take(pg.Columns * pg.Rows))
-            minis.Children.Add(new Border { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Child = Icons.Element(it, PanelLayout.PreviewIcon(pg)) });
+            minis.Children.Add(new Border { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Child = Icons.Element(it, miniIcon) });
 
         var name = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(-6, 8, -6, 0) };
         if (g.IsFolder)
@@ -423,7 +429,7 @@ partial class GroupPanel : ThemedWindow
         _top.Children.Add(Header("설정", ShowHome, "그룹 목록"));
 
         SettingRow("그룹 배열", Cfg.GroupGrid.ToString(), () => ChooseGrid("그룹 배열", Cfg.GroupGrid, g => Cfg.GroupGrid = g));
-        SettingRow("그룹 칸 아이콘 배열", Cfg.PreviewGrid.ToString(), () => ChooseGrid("그룹 칸 아이콘 배열", Cfg.PreviewGrid, g => Cfg.PreviewGrid = g,
+        SettingRow("아이콘 배열", Cfg.PreviewGrid.ToString(), () => ChooseGrid("아이콘 배열", Cfg.PreviewGrid, g => Cfg.PreviewGrid = g,
             new[] { new GridSize(2, 2), new GridSize(3, 3), new GridSize(4, 4) }, GridSize.MaxPreview));
         SettingRow("그룹을 열었을 때 아이콘 배열", Cfg.ItemGrid.ToString(), () => ChooseGrid("그룹을 열었을 때 아이콘 배열", Cfg.ItemGrid, g => Cfg.ItemGrid = g));
         var recent = App.Undo.Entries.Take(10).ToList();
