@@ -106,13 +106,13 @@ static class Ui
     {
         bool armed = false;
         element.MouseLeftButtonDown += (s, e) => armed = e.ClickCount == 2;
-        element.MouseLeftButtonUp += (s, e) =>
+        // 일반 버튼 처리가 먼저 Handled로 표시하므로, 표시된 이벤트도 받는다
+        element.AddHandler(UIElement.MouseLeftButtonUpEvent, new MouseButtonEventHandler((s, e) =>
         {
             if (!armed) return;
             armed = false;
-            e.Handled = true;
             action();
-        };
+        }), handledEventsToo: true);
     }
 
     /// <summary>둥근 글자 버튼. primary면 글자색 바탕.</summary>
