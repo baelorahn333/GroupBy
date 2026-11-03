@@ -13,7 +13,7 @@ namespace GroupBy;
 partial class GroupPanel : ThemedWindow
 {
     const string DragFormat = "groupby-item";
-    const double MinWidth = 240, EmptyWidth = 280; // 제목 줄이 들어갈 폭, 그룹이 없을 때 안내가 들어갈 폭
+    const double NarrowestWidth = 240, EmptyWidth = 280; // 제목 줄이 들어갈 폭, 그룹이 없을 때 안내가 들어갈 폭
 
     static GroupPanel _current;
     DateTime _droppedAt = DateTime.MinValue;
@@ -49,7 +49,7 @@ partial class GroupPanel : ThemedWindow
     GroupPanel(double anchorX) : base(busy: false)
     {
         _anchorX = anchorX;
-        Width = PanelLayout.Width;
+        SetWidth(PanelLayout.Width);
         SizeToContent = SizeToContent.Height;
         WindowStartupLocation = WindowStartupLocation.Manual;
         Left = -10000; Top = -10000;
@@ -124,6 +124,16 @@ partial class GroupPanel : ThemedWindow
         Close();
     }
 
+    /// <summary>화면을 옮겨 다닐 때도 창 폭이 확실히 바뀌도록 최소·최대 폭까지 함께 맞춘다.</summary>
+    void SetWidth(double width)
+    {
+        MinWidth = 0;
+        MaxWidth = double.PositiveInfinity;
+        Width = width;
+        MinWidth = width;
+        MaxWidth = width;
+    }
+
     void Place()
     {
         var area = SystemParameters.WorkArea;
@@ -158,13 +168,13 @@ partial class GroupPanel : ThemedWindow
             none.TextWrapping = TextWrapping.Wrap;
             none.TextTrimming = TextTrimming.None;
             none.Margin = new Thickness(0, 8, 0, 8);
-            Width = EmptyWidth;
+            SetWidth(EmptyWidth);
             _root.Children.Add(none);
             return;
         }
         var area = SystemParameters.WorkArea.Width;
         int cols = Cfg.GroupGrid.ColumnsFor(Cfg.Groups.Count, PanelLayout.MaxGroupColumns(area));
-        Width = Math.Max(MinWidth, PanelLayout.GroupWidth(cols));
+        SetWidth(Math.Max(NarrowestWidth, PanelLayout.GroupWidth(cols)));
         _scroll.MaxHeight = PanelLayout.GroupViewport(Cfg.GroupGrid.Rows, _scroll.MaxHeight);
         _rowStep = L.TileHeight + L.Gap;
         var grid = new WrapPanel { Width = cols * (L.BoxSize + L.Gap), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
@@ -277,7 +287,7 @@ partial class GroupPanel : ThemedWindow
     void SizeForItems(int count)
     {
         _itemColumns = Cfg.ItemGrid.ColumnsFor(count, PanelLayout.MaxItemColumns(SystemParameters.WorkArea.Width));
-        Width = Math.Max(MinWidth, PanelLayout.ItemsWidth(_itemColumns));
+        SetWidth(Math.Max(NarrowestWidth, PanelLayout.ItemsWidth(_itemColumns)));
         _scroll.MaxHeight = PanelLayout.ItemsViewport(Cfg.ItemGrid.Rows, _scroll.MaxHeight);
         _rowStep = L.ItemHeight;
     }
@@ -751,7 +761,7 @@ partial class GroupPanel : ThemedWindow
         if (open is not { IsFolder: true }) StopWatching();
         _root.Children.Clear();
         _top.Children.Clear();
-        Width = PanelLayout.Width;
+        SetWidth(PanelLayout.Width);
         _scroll.MaxHeight = SystemParameters.PrimaryScreenHeight * 0.75;
         _scroll.ScrollToTop();
         _rowStep = 0;
