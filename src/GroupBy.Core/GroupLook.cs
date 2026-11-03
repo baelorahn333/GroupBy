@@ -31,6 +31,11 @@ public static class Covers
         foreach (var f in Directory.GetFiles(coversDir).Where(f => !used.Contains(f))) Remove(f, coversDir);
     }
 
+    public static bool IsGif(string path) => string.Equals(Path.GetExtension(path), ".gif", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>GIF 한 장면의 표시 시간. 0.01초 이하로 적힌 파일은 브라우저처럼 0.1초로 본다.</summary>
+    public static int GifDelayMs(int hundredths) => hundredths <= 1 ? 100 : hundredths * 10;
+
     public static bool IsImage(string path) => ImageExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());
 
     /// <summary>사진을 covers 폴더로 복사하고 사본 경로를 돌려준다.</summary>

@@ -114,8 +114,11 @@ partial class GroupPanel : ThemedWindow
         Drop += OnDrop;
         MouseRightButtonUp += (s, e) =>
         {
-            if (_open is { } g)
-                PopupMenu.ShowAt(MouseDip(), new List<Mi> { Mi.Of("사이트 추가", () => AddSite(g)) });
+            if (_open is not { } g) return;
+            var menu = new List<Mi>();
+            if (g.IsFolder && Directory.Exists(g.FolderPath)) menu.Add(Mi.Of("폴더 추가", () => AddFolder(g)));
+            menu.Add(Mi.Of("사이트 추가", () => AddSite(g)));
+            PopupMenu.ShowAt(MouseDip(), menu);
         };
 
         ShowHome();
@@ -284,9 +287,13 @@ partial class GroupPanel : ThemedWindow
         label.MaxWidth = L.BoxSize + L.Gap;
 
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        stack.Children.Add(Icons.Cover(g.CoverImage) is { } cover
-            ? new Border { Width = L.BoxSize, Height = L.BoxSize, CornerRadius = new CornerRadius(Ui.S.TileRadius), Background = new ImageBrush(cover) { Stretch = Stretch.UniformToFill } }
-            : Ui.TileBox(L.BoxSize, L.BoxSize, Ui.S.TileRadius, minis));
+        if (Icons.Cover(g.CoverImage) is { } cover)
+        {
+            var brush = new ImageBrush(cover) { Stretch = Stretch.UniformToFill };
+            if (Covers.IsGif(g.CoverImage)) GifCover.Play(g.CoverImage, brush);
+            stack.Children.Add(new Border { Width = L.BoxSize, Height = L.BoxSize, CornerRadius = new CornerRadius(Ui.S.TileRadius), Background = brush });
+        }
+        else stack.Children.Add(Ui.TileBox(L.BoxSize, L.BoxSize, Ui.S.TileRadius, minis));
         stack.Children.Add(label);
 
         // 끄는 동안 칸이 있던 자리는 점선 빈자리로 보인다
@@ -594,6 +601,7 @@ partial class GroupPanel : ThemedWindow
         if (g.IsFolder)
         {
             if (it.Kind == "url") menu.Add(Mi.Of("작업 표시줄에 고정...", () => MakePinLink(it), note: "고정용 바로 가기를 만듭니다."));
+            menu.Add(Mi.Of("폴더 추가", () => AddFolder(g))); // 아이콘으로 꽉 찬 그룹에서도 쓸 수 있게
             menu.Add(Mi.Line());
             menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: "휴지통으로 이동합니다."));
             return menu;
@@ -770,11 +778,12 @@ partial class GroupPanel : ThemedWindow
             Mi.Of("열기", () => ShowGroup(g)),
             Mi.Of("이름 변경", () => Rename(g)),
         };
+        if (g.IsFolder && Directory.Exists(g.FolderPath)) menu.Add(Mi.Of("폴더 추가", () => AddFolder(g)));
         menu.Add(Mi.Of("사이트 추가", () => AddSite(g)));
         menu.Add(Mi.Line());
         menu.Add(Mi.Of("아이콘 배열", () => ChooseGroupPreview(g), note: Cfg.PreviewOf(g).ToString()));
-        menu.Add(Mi.Of("그룹 사진 선택...", () => PickCover(g), note: "사진이나 아이콘을 그룹 칸에 표시합니다."));
-        if (g.CoverImage != null) menu.Add(Mi.Of("그룹 사진 제거", () => SetCover(g, null)));
+        menu.Add(Mi.Of("그룹 커버 추가...", () => PickCover(g), note: "사진이나 GIF를 그룹 칸에 표시합니다."));
+        if (g.CoverImage != null) menu.Add(Mi.Of("그룹 커버 제거", () => SetCover(g, null)));
         if (g.IsFolder && Storage.IsOnDesktop(g.FolderPath, Launcher.Desktops) && Directory.Exists(g.FolderPath))
             menu.Add(Mi.Of("저장소로 이동", () => MoveGroupToStorage(g), note: "폴더를 옮겨 바탕화면에서 없앱니다."));
         if (!g.IsFolder)
@@ -811,15 +820,36 @@ partial class GroupPanel : ThemedWindow
             new[] { new GridSize(2, 2), new GridSize(3, 3), new GridSize(4, 4) }, GridSize.MaxPreview, ShowHome,
             Mi.Of("전체 설정 사용", () => { g.PreviewGrid = null; App.Save(); ShowHome(); }, check: g.PreviewGrid == null));
 
-    /// <summary>사진이나 아이콘 파일을 골라 그룹 칸에 표시한다.</summary>
+    /// <summary>사진이나 GIF를 골라 그룹 칸에 표시한다.</summary>
     void PickCover(Group g)
     {
-        var d = new OpenFileDialog { Title = "그룹 사진 선택", Filter = "사진 및 아이콘|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.heic;*.ico|모든 파일|*.*" };
+        var d = new OpenFileDialog { Title = "그룹 커버 선택", Filter = "사진 및 GIF|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.heic;*.ico|모든 파일|*.*" };
         var path = Ui.Modal(d) == true ? d.FileName : null;
         Activate();
         if (path == null) return;
-        try { SetCover(g, Covers.Install(path, App.P.CoversDir, g.Id)); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Dlg.Info("사진을 사용할 수 없습니다.\n" + e.Message); }
+        try
+        {
+            var cover = Covers.Install(path, App.P.CoversDir, g.Id);
+            if (Icons.Cover(cover) == null)
+            {
+                Covers.Remove(cover, App.P.CoversDir);
+                Dlg.Info("이 파일은 그룹 커버로 사용할 수 없습니다. 사진이나 GIF 파일을 선택하십시오.");
+                return;
+            }
+            SetCover(g, cover);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Dlg.Info("이 파일은 그룹 커버로 사용할 수 없습니다.\n" + e.Message); }
+    }
+
+    /// <summary>그룹 폴더 안에 새 폴더를 만든다.</summary>
+    void AddFolder(Group g)
+    {
+        var name = Dlg.Input("폴더 추가: 폴더 이름 입력", "새 폴더");
+        if (string.IsNullOrWhiteSpace(name)) return;
+        try { FolderOps.NewSubfolder(g.FolderPath, name); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Dlg.Info("폴더를 만들 수 없습니다.\n" + e.Message); return; }
+        if (_open == g) ShowGroup(g);
+        else ShowHome();
     }
 
     void SetCover(Group g, string cover)

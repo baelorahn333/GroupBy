@@ -151,3 +151,51 @@ public class GroupLookTests
     [InlineData("a", false)]
     public void IsImage(string name, bool expected) => Assert.Equal(expected, Covers.IsImage(name));
 }
+
+/// <summary>움직이는 GIF 커버와 그룹 안 새 폴더.</summary>
+public class CoverGifAndFolderTests
+{
+    [Theory]
+    [InlineData("a.gif", true)]
+    [InlineData("a.GIF", true)]
+    [InlineData("a.png", false)]
+    public void IsGif(string name, bool expected) => Assert.Equal(expected, Covers.IsGif(name));
+
+    [Theory]
+    [InlineData(5, 50)]
+    [InlineData(10, 100)]
+    [InlineData(2, 20)]
+    [InlineData(1, 100)] // 너무 짧은 값은 브라우저처럼 0.1초로 본다
+    [InlineData(0, 100)]
+    public void GifDelay_InMilliseconds(int hundredths, int expected) =>
+        Assert.Equal(expected, Covers.GifDelayMs(hundredths));
+
+    [Fact]
+    public void NewSubfolder_CreatedInsideGroup()
+    {
+        using var t = new TempDir();
+        var path = FolderOps.NewSubfolder(t.Path, "자료");
+        Assert.Equal(Path.Combine(t.Path, "자료"), path);
+        Assert.True(Directory.Exists(path));
+    }
+
+    [Fact]
+    public void NewSubfolder_SameName_NotMerged()
+    {
+        using var t = new TempDir();
+        var first = FolderOps.NewSubfolder(t.Path, "자료");
+        File.WriteAllText(Path.Combine(first, "기존.txt"), "x");
+
+        Assert.Equal(Path.Combine(t.Path, "자료 (2)"), FolderOps.NewSubfolder(t.Path, "자료"));
+        Assert.True(File.Exists(Path.Combine(first, "기존.txt")));
+    }
+
+    [Fact]
+    public void NewSubfolder_UnsafeName_StaysInside()
+    {
+        using var t = new TempDir();
+        var path = FolderOps.NewSubfolder(t.Path, @"..\밖");
+        Assert.StartsWith(t.Path, path);
+        Assert.Equal(t.Path, Path.GetDirectoryName(path));
+    }
+}

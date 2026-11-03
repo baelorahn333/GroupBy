@@ -101,6 +101,14 @@ public static class FolderOps
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return current; }
     }
 
+    /// <summary>parent 안에 새 폴더를 만든다. 같은 이름이 있으면 번호를 붙여 기존 폴더와 섞지 않는다.</summary>
+    public static string NewSubfolder(string parent, string name)
+    {
+        var path = Path.Combine(parent, UniqueName(parent, Exporter.SafeName(name)));
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
     /// <summary>경로의 마지막 세 조각: OneDrive › 바탕 화면 › 영화</summary>
     public static string Trail(string path)
     {
