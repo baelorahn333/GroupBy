@@ -119,7 +119,7 @@ static class App
     {
         try
         {
-            using var k = Registry.CurrentUser.OpenSubKey(@"SoftwareMicrosoftWindowsCurrentVersionRun", true);
+            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
             k?.DeleteValue("GroupBy", false);
         }
         catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException) { Log("자동 시작 삭제 실패: " + e.Message); }
