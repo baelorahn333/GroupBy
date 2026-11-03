@@ -13,6 +13,7 @@ namespace GroupBy;
 partial class GroupPanel : ThemedWindow
 {
     const string DragFormat = "groupby-item";
+    const string GroupDragFormat = "GroupBy.GroupOrder";
     const double NarrowestWidth = 240, EmptyWidth = 280; // 제목 줄이 들어갈 폭, 그룹이 없을 때 안내가 들어갈 폭
 
     static GroupPanel _current;
@@ -193,7 +194,7 @@ partial class GroupPanel : ThemedWindow
 
     FrameworkElement GroupTile(Group g)
     {
-        var pg = Cfg.PreviewGrid;
+        var pg = Cfg.PreviewOf(g);
         var (miniIcon, miniGap, _) = PanelLayout.PreviewSpacing(pg);
         var minis = new UniformGrid
         {
@@ -204,32 +205,41 @@ partial class GroupPanel : ThemedWindow
         foreach (var it in ItemsOf(g).Take(pg.Columns * pg.Rows))
             minis.Children.Add(new Border { VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, Child = Icons.Element(it, miniIcon) });
 
-        var name = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(-6, 8, -6, 0) };
-        if (g.IsFolder)
-        {
-            var folder = Ui.Glyph(Ui.GlyphFolder, 13, 2);
-            folder.Margin = new Thickness(0, 0, 5, 0);
-            name.Children.Add(folder);
-        }
         var label = Ui.Label(g.Name, 12, Ui.Text);
+        label.HorizontalAlignment = HorizontalAlignment.Center;
+        label.Margin = new Thickness(-6, 8, -6, 0);
         label.MaxWidth = L.BoxSize + L.Gap;
-        name.Children.Add(label);
 
         var stack = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        stack.Children.Add(Ui.TileBox(L.BoxSize, L.BoxSize, Ui.S.TileRadius, minis));
-        stack.Children.Add(name);
+        stack.Children.Add(Icons.Cover(g.CoverImage) is { } cover
+            ? new Border { Width = L.BoxSize, Height = L.BoxSize, CornerRadius = new CornerRadius(Ui.S.TileRadius), Background = new ImageBrush(cover) { Stretch = Stretch.UniformToFill } }
+            : Ui.TileBox(L.BoxSize, L.BoxSize, Ui.S.TileRadius, minis));
+        stack.Children.Add(label);
 
         var tile = Ui.Button(stack, L.BoxSize, L.TileHeight, 0, null, g.IsFolder ? g.FolderPath : null);
         Ui.OnDoubleClick(tile, () => ShowGroup(g));
         tile.Margin = new Thickness(0, 0, L.Gap, L.Gap);
         tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), GroupMenu(g)); };
 
+        // 칸을 끌어 다른 칸에 놓으면 순서가 바뀐다
+        Point? down = null;
+        tile.PreviewMouseLeftButtonDown += (s, e) => down = e.GetPosition(tile);
+        tile.PreviewMouseLeftButtonUp += (s, e) => down = null;
+        tile.PreviewMouseMove += (s, e) =>
+        {
+            if (down is not { } d || e.LeftButton != MouseButtonState.Pressed) return;
+            var p = e.GetPosition(tile);
+            if (Math.Abs(p.X - d.X) < 6 && Math.Abs(p.Y - d.Y) < 6) return;
+            down = null;
+            DragDrop.DoDragDrop(tile, new DataObject(GroupDragFormat, g.Id), DragDropEffects.Move);
+        };
+
         // 그룹을 열지 않고 칸 위에 바로 끌어다 놓을 수 있다
         tile.AllowDrop = true;
         void Accept(object s, DragEventArgs e)
         {
             tile.Background = Ui.Hover;
-            e.Effects = DragDropEffects.Copy;
+            e.Effects = e.Data.GetDataPresent(GroupDragFormat) ? DragDropEffects.Move : DragDropEffects.Copy;
             e.Handled = true;
         }
         tile.DragEnter += Accept;
@@ -240,9 +250,17 @@ partial class GroupPanel : ThemedWindow
             e.Handled = true;
             tile.Background = Brushes.Transparent;
             NoteDrop();
+            if (e.Data.GetDataPresent(GroupDragFormat)) { MoveGroup((string)e.Data.GetData(GroupDragFormat), g.Id); return; }
             DropOnTile(g, e.Data);
         };
         return tile;
+    }
+
+    void MoveGroup(string fromId, string toId)
+    {
+        if (!GroupOrder.Move(Cfg.Groups, fromId, toId)) return;
+        App.Save();
+        ShowHome();
     }
 
     void DropOnTile(Group g, IDataObject data)
@@ -553,16 +571,17 @@ partial class GroupPanel : ThemedWindow
     }
 
     /// <summary>배열 고르기: 자주 쓰는 배열 또는 직접 입력.</summary>
-    void ChooseGrid(string title, GridSize current, Action<GridSize> apply, GridSize[] presets = null, int maxSize = 0)
+    void ChooseGrid(string title, GridSize current, Action<GridSize> apply, GridSize[] presets = null, int maxSize = 0, Action after = null, Mi first = null)
     {
         void Set(GridSize g)
         {
             apply(g);
             App.Save();
-            ShowSettings();
+            (after ?? ShowSettings)();
         }
         var menu = (presets ?? new[] { GridSize.SingleRow, new GridSize(3, 3), new GridSize(4, 4), new GridSize(5, 5) })
             .Select(g => Mi.Of(g.ToString(), () => Set(g), check: g == current)).ToList();
+        if (first != null) menu.Insert(0, first);
         menu.Add(Mi.Line());
         menu.Add(Mi.Of("직접 입력...", () =>
         {
@@ -666,6 +685,10 @@ partial class GroupPanel : ThemedWindow
             Mi.Of("이름 변경", () => Rename(g)),
         };
         menu.Add(Mi.Of("사이트 추가", () => AddSite(g)));
+        menu.Add(Mi.Line());
+        menu.Add(Mi.Of("아이콘 배열", () => ChooseGroupPreview(g), note: Cfg.PreviewOf(g).ToString()));
+        menu.Add(Mi.Of("그룹 사진 선택...", () => PickCover(g), note: "사진이나 아이콘을 그룹 칸에 표시합니다."));
+        if (g.CoverImage != null) menu.Add(Mi.Of("그룹 사진 제거", () => SetCover(g, null)));
         if (g.IsFolder && Storage.IsOnDesktop(g.FolderPath, Launcher.Desktops) && Directory.Exists(g.FolderPath))
             menu.Add(Mi.Of("저장소로 이동", () => MoveGroupToStorage(g), note: "폴더를 옮겨 바탕화면에서 없앱니다."));
         if (!g.IsFolder)
@@ -696,19 +719,44 @@ partial class GroupPanel : ThemedWindow
         RemoveGroup(g);
     }
 
-    /// <summary>폴더 그룹 삭제: 진짜 파일이 걸린 일이라 경고하고, 연결만 끊을지 폴더까지 지울지 고르게 한다.</summary>
+    /// <summary>이 그룹의 칸 안 아이콘 배열을 고른다.</summary>
+    void ChooseGroupPreview(Group g) =>
+        ChooseGrid("아이콘 배열", Cfg.PreviewOf(g), x => g.PreviewGrid = x,
+            new[] { new GridSize(2, 2), new GridSize(3, 3), new GridSize(4, 4) }, GridSize.MaxPreview, ShowHome,
+            Mi.Of("전체 설정 사용", () => { g.PreviewGrid = null; App.Save(); ShowHome(); }, check: g.PreviewGrid == null));
+
+    /// <summary>사진이나 아이콘 파일을 골라 그룹 칸에 표시한다.</summary>
+    void PickCover(Group g)
+    {
+        var d = new OpenFileDialog { Title = "그룹 사진 선택", Filter = "사진 및 아이콘|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.heic;*.ico|모든 파일|*.*" };
+        var path = Ui.Modal(d) == true ? d.FileName : null;
+        Activate();
+        if (path == null) return;
+        try { SetCover(g, Covers.Install(path, App.P.CoversDir, g.Id)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Dlg.Info("사진을 사용할 수 없습니다.\n" + e.Message); }
+    }
+
+    void SetCover(Group g, string cover)
+    {
+        Covers.Remove(g.CoverImage, App.P.CoversDir);
+        g.CoverImage = cover;
+        App.Save();
+        ShowHome();
+    }
+
+    /// <summary>폴더 그룹 삭제: 진짜 파일이 걸린 일이라 경고하고, 그룹만 지울지 폴더까지 지울지 고르게 한다.</summary>
     void DeleteFolderGroup(Group g)
     {
         var count = FolderOps.List(g.FolderPath).Count;
         var warning = $"⚠ 경고: 이 그룹은 실제 폴더에 연결되어 있습니다.\n{g.FolderPath}\n항목 {count}개\n\n"
-                    + "• 연결 해제: 그룹만 삭제되며 폴더와 파일은 유지됩니다.\n"
+                    + "• 그룹 삭제: 그룹만 삭제되며 폴더와 파일은 유지됩니다.\n"
                     + "• 폴더 삭제: 폴더와 포함된 파일을 모두 휴지통으로 이동합니다.";
         bool canDelete = Directory.Exists(g.FolderPath) && !Launcher.IsProtectedFolder(g.FolderPath);
         if (!canDelete && Directory.Exists(g.FolderPath))
             warning += "\n\n이 폴더는 보호된 폴더이므로 삭제할 수 없습니다.";
 
-        var options = canDelete ? new[] { "취소", "폴더 삭제", "연결 해제" } : new[] { "취소", "연결 해제" };
-        var pick = Dlg.Choose("폴더 그룹 삭제", warning, options);
+        var options = canDelete ? new[] { "취소", "폴더 삭제", "그룹 삭제" } : new[] { "취소", "그룹 삭제" };
+        var pick = Dlg.Choose("그룹 삭제", warning, options);
         if (pick <= 0) return;
 
         if (canDelete && pick == 1)
@@ -722,6 +770,7 @@ partial class GroupPanel : ThemedWindow
 
     void RemoveGroup(Group g)
     {
+        Covers.Remove(g.CoverImage, App.P.CoversDir);
         Cfg.Groups.Remove(g);
         App.Save();
         ShowHome();
@@ -730,7 +779,7 @@ partial class GroupPanel : ThemedWindow
     // ───────── 끌어다 놓기 ─────────
     void OnDragOver(object sender, DragEventArgs e)
     {
-        bool ok = _open != null || e.Data.GetDataPresent(DragFormat)
+        bool ok = _open != null || e.Data.GetDataPresent(DragFormat) || e.Data.GetDataPresent(GroupDragFormat)
                || (_atHome && FolderGroups.ContainsFolder(DroppedPaths(e.Data))); // 그룹 칸 밖에 놓은 폴더 → 새 폴더 그룹
         e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
         e.Handled = true;
@@ -764,6 +813,11 @@ partial class GroupPanel : ThemedWindow
     void OnDrop(object sender, DragEventArgs e)
     {
         NoteDrop();
+        if (e.Data.GetDataPresent(GroupDragFormat)) // 칸 사이 빈 곳에 놓으면 맨 뒤로
+        {
+            MoveGroup((string)e.Data.GetData(GroupDragFormat), null);
+            return;
+        }
         if (e.Data.GetDataPresent(DragFormat))
         {
             if (_open is { IsFolder: false }) MoveItem(_open, (int)e.Data.GetData(DragFormat), _open.Items.Count);

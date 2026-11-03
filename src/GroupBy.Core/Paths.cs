@@ -9,6 +9,7 @@ public class Paths
     public string SkinsDir => Path.Combine(Root, "skins");
     public string IconsDir => Path.Combine(Root, "icons");
     public string LinksDir => Path.Combine(Root, "links");
+    public string CoversDir => Path.Combine(Root, "covers");
     public string LogFile => Path.Combine(Root, "log.txt");
     public string FlagFile => Path.Combine(Root, "running.flag");
 
@@ -19,7 +20,7 @@ public class Paths
 
     public void EnsureDirs()
     {
-        foreach (var d in new[] { Root, SkinsDir, IconsDir, LinksDir })
+        foreach (var d in new[] { Root, SkinsDir, IconsDir, LinksDir, CoversDir })
             Directory.CreateDirectory(d);
     }
 }
