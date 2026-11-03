@@ -106,30 +106,31 @@ static class Launcher
         Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.LocalApplicationData,
     }.Select(Environment.GetFolderPath).Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")).ToArray();
 
-    /// <summary>마우스 아래 탐색기·바탕화면의 폴더. 아이콘이 하위 폴더 위면 그 폴더. 찾지 못하면 null.</summary>
-    public static string FolderAtCursor(IntPtr window)
+    /// <summary>놓은 위치(화면 픽셀)의 폴더. 아이콘이 하위 폴더 위면 그 폴더. 확실하지 않으면 null (내보내지 않는다).</summary>
+    public static string FolderAtPoint(IntPtr window, string windowClass, int x, int y)
     {
-        var current = ExplorerFolder(window) ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        var current = windowClass is "Progman" or "WorkerW"
+            ? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)
+            : ExplorerFolder(window);
         if (string.IsNullOrEmpty(current) || !Directory.Exists(current)) return null;
-        return FolderOps.DropTarget(current, NameUnderCursor());
+        return DropResolve.TryFindItem(ElementsAt(x, y), out var name) ? FolderOps.DropTarget(current, name) : null;
     }
 
-    /// <summary>탐색기 창이 보여 주는 폴더. 바탕화면이면 null. 탭이 여러 개면 창 제목으로 활성 탭을 고른다.</summary>
+    /// <summary>탐색기 창의 활성 탭이 보여 주는 폴더. 내 PC·휴지통처럼 일반 폴더가 아니거나 찾지 못하면 null.</summary>
     static string ExplorerFolder(IntPtr window)
     {
         try
         {
-            var found = new List<(string Name, string Path)>();
+            var tabs = new List<(long, string)>();
             dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
             foreach (dynamic w in shell.Windows())
             {
                 if (new IntPtr((long)w.HWND) != window) continue;
                 string url = w.LocationURL;
-                if (Uri.TryCreate(url, UriKind.Absolute, out var u) && u.IsFile) found.Add(((string)w.LocationName, u.LocalPath));
+                var path = Uri.TryCreate(url, UriKind.Absolute, out var u) && u.IsFile ? u.LocalPath : null;
+                tabs.Add((Native.TabOf((object)w).ToInt64(), path));
             }
-            if (found.Count == 0) return null;
-            var title = Native.WindowTitle(window);
-            return found.FirstOrDefault(f => title.StartsWith(f.Name, StringComparison.OrdinalIgnoreCase)).Path ?? found[0].Path;
+            return DropResolve.ActiveTabPath(tabs, Native.ActiveTab(window).ToInt64());
         }
         catch (Exception e) when (e is System.Runtime.InteropServices.COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException)
         {
@@ -138,18 +139,26 @@ static class Launcher
         }
     }
 
-    /// <summary>마우스 아래 항목의 이름 (폴더 아이콘 위에 놓았는지 보려고).</summary>
-    static string NameUnderCursor()
+    /// <summary>그 위치의 화면 요소와 바깥쪽 요소들 (안쪽부터). 읽지 못하면 빈 목록.</summary>
+    static List<DropNode> ElementsAt(int x, int y)
     {
+        var chain = new List<DropNode>();
         try
         {
-            var (x, y) = Native.CursorPos();
-            return System.Windows.Automation.AutomationElement.FromPoint(new Point(x, y))?.Current.Name;
+            var walker = System.Windows.Automation.TreeWalker.ControlViewWalker;
+            var e = System.Windows.Automation.AutomationElement.FromPoint(new Point(x, y));
+            for (int depth = 0; e != null && depth < 12; depth++)
+            {
+                var c = e.Current;
+                chain.Add(new DropNode(c.ControlType == System.Windows.Automation.ControlType.ListItem, c.ClassName ?? "", c.Name));
+                e = walker.GetParent(e);
+            }
         }
         catch (Exception e) when (e is System.Windows.Automation.ElementNotAvailableException or System.Runtime.InteropServices.COMException or InvalidOperationException)
         {
-            return null;
+            App.Log("놓은 위치 읽기 실패: " + e.Message);
         }
+        return chain;
     }
 
     /// <summary>기본 브라우저 exe 경로. 찾지 못하면 null.</summary>

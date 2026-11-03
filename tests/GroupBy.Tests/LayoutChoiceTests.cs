@@ -51,7 +51,7 @@ public class LayoutChoiceTests
     [Fact]
     public void MaxColumns_FitsScreen()
     {
-        Assert.Equal(16, PanelLayout.MaxGroupColumns(1536));
+        Assert.Equal(15, PanelLayout.MaxGroupColumns(1536));
         Assert.True(PanelLayout.GroupWidth(PanelLayout.MaxGroupColumns(1536)) <= 1536);
     }
 

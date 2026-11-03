@@ -82,12 +82,22 @@ public static class FolderOps
             .Any(s => s.StartsWith(p, StringComparison.OrdinalIgnoreCase));
     }
 
-    /// <summary>놓은 곳의 폴더: 마우스 아래 항목(name)이 하위 폴더면 그 폴더, 아니면 현재 폴더.</summary>
+    /// <summary>
+    /// 놓은 곳의 폴더: 마우스 아래 항목(name)이 하위 폴더면 그 폴더, 아니면 현재 폴더.
+    /// 탐색기가 확장자를 숨기면 파일 보고서.docx의 이름도 "보고서"이므로, 같은 이름의 파일이 있으면 하위 폴더로 보지 않는다.
+    /// </summary>
     public static string DropTarget(string current, string? name)
     {
-        if (string.IsNullOrWhiteSpace(name)) return current;
+        if (string.IsNullOrWhiteSpace(name) || name is "." or ".." || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0) return current;
         var sub = Path.Combine(current, name);
-        return Directory.Exists(sub) ? sub : current;
+        if (!Directory.Exists(sub)) return current;
+        try
+        {
+            bool sameNameFile = Directory.EnumerateFiles(current, name + ".*")
+                .Any(f => string.Equals(Path.GetFileNameWithoutExtension(f), name, StringComparison.OrdinalIgnoreCase));
+            return sameNameFile ? current : sub;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return current; }
     }
 
     /// <summary>경로의 마지막 세 조각: OneDrive › 바탕 화면 › 영화</summary>

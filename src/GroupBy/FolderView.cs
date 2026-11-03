@@ -231,10 +231,10 @@ partial class GroupPanel
 
     // ───────── 그룹 밖으로 내보내기 ─────────
     /// <summary>놓은 폴더를 찾아 이동·복사·취소를 묻는다.</summary>
-    void AskDragOut(Group g, Item it, string path, IntPtr window)
+    void AskDragOut(Group g, Item it, string path, IntPtr window, string windowClass, int x, int y)
     {
-        var folder = Launcher.FolderAtCursor(window);
-        if (folder == null) { Dlg.Info("이 위치로는 내보낼 수 없습니다. 일반 폴더에 놓으십시오."); return; }
+        var folder = Launcher.FolderAtPoint(window, windowClass, x, y);
+        if (folder == null) { Dlg.Info("이 위치로는 내보낼 수 없습니다. 탐색기의 파일 목록이나 바탕화면에 놓으십시오."); return; }
         if (FolderOps.Classify(path, folder) == DropAction.Skip && Path.GetDirectoryName(path.TrimEnd('\\')) is { } here
             && string.Equals(here.TrimEnd('\\'), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
 
@@ -244,7 +244,7 @@ partial class GroupPanel
         var options = canMove ? new[] { "취소", "복사", "이동" } : new[] { "취소", "복사" };
         var note = !canMove ? "\n\n보호된 폴더이므로 이동할 수 없습니다."
                  : g.IsFolder ? "" : "\n\n이동하면 그룹에서 제거됩니다.";
-        var pick = Dlg.Choose("그룹 밖으로 내보내기", $"'{it.Name}'을(를) 다음 폴더로 내보내시겠습니까?\n{FolderOps.Trail(folder)}{note}", options);
+        var pick = Dlg.Choose("그룹 밖으로 내보내기", $"'{it.Name}'을(를) 다음 폴더로 내보내시겠습니까?\n{folder}{note}", options);
         if (pick <= 0) return;
         RunDragOut(g, it, path, folder, pick == 2 ? TransferMode.Move : TransferMode.Copy);
     }
@@ -263,25 +263,17 @@ partial class GroupPanel
         if (mode == TransferMode.Copy) ShowToast($"{name}을(를) 복사했습니다.", null, null);
         else
         {
-            var entry = new UndoEntry(path, r.Dest, DateTime.Now);
-            App.Undo.Add(entry);
+            var entry = new UndoEntry(path, r.Dest, DateTime.Now) { Created = DragOut.IsTemp(path, App.DragTempDir) };
             int index = g.Items.IndexOf(it);
             if (index >= 0)
             {
+                entry = entry with { GroupId = g.Id, ItemIndex = index, Item = it };
                 g.Items.RemoveAt(index);
                 App.Save();
             }
-            ShowToast($"{name}을(를) 이동했습니다.", "실행 취소", () =>
-            {
-                var back = App.Undo.Undo(entry);
-                if (!back.Ok) { ReportFailures(new() { $"{name}: {back.Error}" }); return; }
-                if (index >= 0)
-                {
-                    g.Items.Insert(Math.Min(index, g.Items.Count), it);
-                    App.Save();
-                }
-                if (_open == g) ShowGroup(g);
-            });
+            App.Undo.Add(entry);
+            var undone = new List<UndoEntry> { entry };
+            ShowToast($"{name}을(를) 이동했습니다.", "실행 취소", () => UndoMoves(undone, () => { if (_open == g) ShowGroup(g); }));
         }
         if (_open == g) ShowGroup(g);
         if (r.Error.Length > 0) Dlg.Info($"{name}: {r.Error}");
@@ -305,7 +297,7 @@ partial class GroupPanel
             {
                 var entries = done.Select(r => new UndoEntry(r.Source, r.Dest, DateTime.Now)).ToList();
                 foreach (var e in entries) App.Undo.Add(e);
-                ShowToast($"{what}을(를) 이동했습니다.", "실행 취소", () => UndoMoves(g, entries));
+                ShowToast($"{what}을(를) 이동했습니다.", "실행 취소", () => UndoMoves(entries, () => { if (_open == g) ShowGroup(g); }));
             }
             else ShowToast($"{what}을(를) 복사했습니다.", null, null);
         }
@@ -315,16 +307,32 @@ partial class GroupPanel
         ReportFailures(results.Where(r => !r.Ok).Select(r => $"{Path.GetFileName(r.Source.TrimEnd('\\'))}: {r.Error}").ToList());
     }
 
-    async void UndoMoves(Group g, List<UndoEntry> entries)
+    /// <summary>되돌리기: 파일을 원래 자리로, 그룹에서 빠진 항목은 그 그룹으로. refresh는 끝난 뒤 화면을 다시 그린다.</summary>
+    async void UndoMoves(List<UndoEntry> entries, Action refresh)
     {
         ShowToast("처리 중입니다...", null, null, sticky: true);
         Ui.Busy++;
         List<(UndoEntry Entry, TransferResult Result)> results;
-        try { results = await Task.Run(() => entries.Select(e => (e, App.Undo.Undo(e))).ToList()); }
+        try { results = await Task.Run(() => entries.Select(e => (e, UndoOne(e))).ToList()); }
         finally { Ui.Busy--; }
         HideToast();
-        if (_open == g) ShowGroup(g);
+
+        var done = results.Where(r => r.Result.Ok).ToList();
+        var withItem = done.Where(r => r.Entry.Item != null).ToList();
+        var notRestored = withItem.Where(r => !UndoLog.RestoreItem(Cfg, r.Entry, r.Result.Dest)).ToList();
+        if (withItem.Count > 0) App.Save();
+        if (!_closed) refresh();
+
+        foreach (var w in done.Where(r => r.Result.Error.Length > 0)) Dlg.Info($"{Path.GetFileName(w.Entry.To)}: {w.Result.Error}");
+        foreach (var n in notRestored) Dlg.Info($"{n.Entry.Item.Name}: 파일은 되돌렸으나 항목이 있던 그룹을 찾을 수 없어 그룹에 추가하지 못했습니다.");
         ReportFailures(results.Where(r => !r.Result.Ok).Select(r => $"{Path.GetFileName(r.Entry.To)}: {r.Result.Error}").ToList());
+    }
+
+    /// <summary>뒤에서 실행된다. 사이트·프로그램 바로 가기는 그룹이 없으면 파일을 지우지 않는다 (둘 다 잃지 않게).</summary>
+    TransferResult UndoOne(UndoEntry e)
+    {
+        if (e.Created && e.Item != null && !UndoLog.HasGroup(Cfg, e)) return new TransferResult(e.To, "", false, "항목이 있던 그룹을 찾을 수 없습니다.");
+        return App.Undo.Undo(e, p => Dispatcher.Invoke(() => Launcher.Recycle(p)));
     }
 
     static void ReportFailures(List<string> failed)

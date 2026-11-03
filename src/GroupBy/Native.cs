@@ -39,7 +39,6 @@ static class Native
     [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
     [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int n);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
     [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA data);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
@@ -68,11 +67,27 @@ static class Native
         return (root, sb.ToString());
     }
 
-    public static string WindowTitle(IntPtr h)
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindowEx(IntPtr parent, IntPtr after, string cls, string title);
+
+    [ComImport, Guid("6D5140C1-7436-11CE-8034-00AA006009FA"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IServiceProvider { [PreserveSig] int QueryService(ref Guid service, ref Guid iid, [MarshalAs(UnmanagedType.IUnknown)] out object obj); }
+
+    [ComImport, Guid("000214E2-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IShellBrowser { [PreserveSig] int GetWindow(out IntPtr h); }
+
+    /// <summary>탐색기 창의 활성 탭 (맨 위에 있는 탭)</summary>
+    public static IntPtr ActiveTab(IntPtr window) => FindWindowEx(window, IntPtr.Zero, "ShellTabWindowClass", null);
+
+    /// <summary>Shell.Application 창 하나가 속한 탭. 알 수 없으면 0.</summary>
+    public static IntPtr TabOf(object shellWindow)
     {
-        var sb = new StringBuilder(512);
-        GetWindowText(h, sb, 512);
-        return sb.ToString();
+        try
+        {
+            var id = typeof(IShellBrowser).GUID;
+            if (((IServiceProvider)shellWindow).QueryService(ref id, ref id, out var browser) == 0 && ((IShellBrowser)browser).GetWindow(out var tab) == 0) return tab;
+        }
+        catch (Exception e) when (e is COMException or InvalidCastException) { }
+        return IntPtr.Zero;
     }
 
     public static bool LeftButtonDown() => (GetAsyncKeyState(0x01) & 0x8000) != 0;

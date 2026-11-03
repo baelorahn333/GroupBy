@@ -27,6 +27,7 @@ partial class GroupPanel : ThemedWindow
     readonly StackPanel _footer = new(); // 스크롤 밖: 확인 카드, 알림 줄
     Group _open; // null이면 그룹 목록 화면
     bool _atHome = true;
+    bool _closed;
     int _itemColumns = 4;
     double _rowStep; // 휠 한 칸에 움직일 높이 (0이면 기본 스크롤)
 
@@ -36,7 +37,11 @@ partial class GroupPanel : ThemedWindow
     /// <summary>작업표시줄 아이콘을 누를 때마다: 열려 있으면 닫고, 닫혀 있으면 연다.</summary>
     public static void Toggle(int px, int py)
     {
-        if (_current is { IsVisible: true }) { _current.Close(); return; }
+        if (_current is { IsVisible: true })
+        {
+            if (Ui.Busy == 0) _current.Close(); // 묻는 중이거나 파일을 옮기는 중에는 닫지 않는다
+            return;
+        }
         // 작업표시줄을 누르는 순간 패널이 먼저 닫혔다면, 이번 신호는 "닫기"였던 것
         if ((DateTime.Now - _lastClosedAt).TotalMilliseconds < 400) return;
         _current = new GroupPanel(px * Native.PixelToDip);
@@ -85,6 +90,7 @@ partial class GroupPanel : ThemedWindow
         };
         Closed += (s, e) =>
         {
+            _closed = true;
             _lastClosedAt = DateTime.Now;
             StopWatching();
             _toastTimer?.Stop();
@@ -139,7 +145,8 @@ partial class GroupPanel : ThemedWindow
         var area = SystemParameters.WorkArea;
         double bottom = area.Bottom;
         if (Native.TaskbarRect() is { } tb && tb.Top > 0) bottom = Math.Min(bottom, tb.Top * Native.PixelToDip);
-        Left = Math.Clamp(_anchorX - ActualWidth / 2, area.Left + 12, area.Right - ActualWidth - 12);
+        double m = PanelLayout.ScreenMargin;
+        Left = Math.Clamp(_anchorX - ActualWidth / 2, area.Left + m, Math.Max(area.Left + m, area.Right - ActualWidth - m));
         Top = Math.Max(area.Top + 12, bottom - 12 - ActualHeight);
     }
 
@@ -264,6 +271,7 @@ partial class GroupPanel : ThemedWindow
     // ───────── 그룹 안 화면 ─────────
     public void ShowGroup(Group g)
     {
+        if (_closed) return; // 옮기기가 끝나기 전에 창이 닫혔을 때 (폴더 감시를 다시 시작하지 않게)
         ClearView(atHome: false, open: g);
         if (g.IsFolder) { ShowFolder(g); return; }
 
@@ -360,19 +368,23 @@ partial class GroupPanel : ThemedWindow
         else if (g.IsFolder) return; // 끌어낼 파일이 없음
 
         IntPtr droppedOn = IntPtr.Zero;
+        string droppedClass = null;
+        (int X, int Y) droppedAt = default; // 놓은 순간의 위치 (묻기 전에 마우스가 움직여도 그대로)
         void OnQuery(object s, QueryContinueDragEventArgs e)
         {
             if (e.EscapePressed || (e.KeyStates & DragDropKeyStates.LeftMouseButton) != 0) return;
             var (window, cls) = Native.WindowAtCursor();
             if (path == null || !FocusRule.StaysOpenOver(cls)) return;
             droppedOn = window;
+            droppedClass = cls;
+            droppedAt = Native.CursorPos();
             e.Action = DragAction.Cancel;
             e.Handled = true;
         }
         tile.QueryContinueDrag += OnQuery;
         DragDrop.DoDragDrop(tile, data, DragDropEffects.Copy);
         tile.QueryContinueDrag -= OnQuery;
-        if (droppedOn != IntPtr.Zero) AskDragOut(g, it, path, droppedOn);
+        if (droppedOn != IntPtr.Zero) AskDragOut(g, it, path, droppedOn, droppedClass, droppedAt.X, droppedAt.Y);
     }
 
     /// <summary>끌어낼 파일 경로. 사이트와 프로그램은 임시 폴더에 .url·바로가기를 만들어 건넨다. 원본이 없으면 null.</summary>
@@ -457,12 +469,9 @@ partial class GroupPanel : ThemedWindow
         SettingRow("최근 이동 실행 취소", recent.Count == 0 ? "없음" : $"{recent.Count}건", () =>
         {
             if (recent.Count == 0) return;
-            PopupMenu.ShowAt(MouseDip(), recent.Select(e => Mi.Of(Path.GetFileName(e.To), () =>
-            {
-                var r = App.Undo.Undo(e);
-                if (!r.Ok) Dlg.Info("실행 취소할 수 없습니다.\n" + r.Error);
-                ShowSettings();
-            }, note: "원래 위치: " + FolderOps.Trail(Path.GetDirectoryName(e.From) ?? ""))).ToList());
+            PopupMenu.ShowAt(MouseDip(), recent.Select(e => Mi.Of(Path.GetFileName(e.To),
+                () => UndoMoves(new List<UndoEntry> { e }, () => { if (_open == null && !_atHome) ShowSettings(); }),
+                note: e.Created ? "내보낸 파일을 휴지통으로 이동합니다." : "원래 위치: " + FolderOps.Trail(Path.GetDirectoryName(e.From) ?? ""))).ToList());
         });
         _root.Children.Add(new Border { Height = 1, Background = Ui.Border, Margin = new Thickness(0, 4, 0, 4) });
         SettingRow("GroupBy 종료", null, () => Application.Current.Shutdown());

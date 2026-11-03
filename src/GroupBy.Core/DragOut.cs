@@ -5,6 +5,10 @@ public enum DragOutKind { AsIs, UrlFile, Shortcut }
 
 public static class DragOut
 {
+    /// <summary>끌어낼 때 임시 폴더에 만든 파일인가 (사이트 .url, 프로그램 바로 가기)</summary>
+    public static bool IsTemp(string path, string tempDir) =>
+        path.StartsWith(tempDir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
     public static DragOutKind Classify(Item it)
     {
         if (it.Kind == "url") return DragOutKind.UrlFile;

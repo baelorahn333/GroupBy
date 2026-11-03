@@ -7,7 +7,7 @@ namespace GroupBy;
 /// </summary>
 public record PanelLayout(double InnerWidth, double Gap, double BoxSize, double TileHeight, double MiniIcon, double ItemWidth, double ItemHeight, double ItemIcon)
 {
-    public const double Width = 300, Padding = 15, ItemOverhang = 8;
+    public const double Width = 300, Padding = 15, ItemOverhang = 8, ScreenMargin = 12;
 
     public static PanelLayout Default { get; } = Make();
 
@@ -17,8 +17,9 @@ public record PanelLayout(double InnerWidth, double Gap, double BoxSize, double 
     /// <summary>항목 cols열에 맞는 창 폭</summary>
     public static double ItemsWidth(int cols) => Padding * 2 - ItemOverhang * 2 + cols * Default.ItemWidth;
 
-    public static int MaxGroupColumns(double screenWidth) => Math.Max(1, (int)((screenWidth - Padding * 2 + Default.Gap) / (Default.BoxSize + Default.Gap)));
-    public static int MaxItemColumns(double screenWidth) => Math.Max(1, (int)((screenWidth - Padding * 2 + ItemOverhang * 2) / Default.ItemWidth));
+    /// <summary>창이 화면 양옆 여백(ScreenMargin) 안에 들어가는 최대 열 수</summary>
+    public static int MaxGroupColumns(double screenWidth) => Math.Max(1, (int)((screenWidth - ScreenMargin * 2 - Padding * 2 + Default.Gap) / (Default.BoxSize + Default.Gap)));
+    public static int MaxItemColumns(double screenWidth) => Math.Max(1, (int)((screenWidth - ScreenMargin * 2 - Padding * 2 + ItemOverhang * 2) / Default.ItemWidth));
 
     /// <summary>그룹 칸 안 미리보기 아이콘 크기 (2×2가 기본 크기)</summary>
     public static double PreviewIcon(GridSize g) => PreviewSpacing(g).Icon;
