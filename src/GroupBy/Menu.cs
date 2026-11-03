@@ -21,7 +21,7 @@ class Mi
     public static Mi Group(string text, List<Mi> sub) => new() { Text = text, Sub = sub };
 }
 
-/// <summary>오른쪽 클릭 메뉴 (ImS에서 가져옴).</summary>
+/// <summary>오른쪽 클릭 메뉴.</summary>
 class PopupMenu : ThemedWindow
 {
     readonly List<Mi> _items;

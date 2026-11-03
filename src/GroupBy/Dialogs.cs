@@ -4,7 +4,7 @@ using System.Windows.Input;
 
 namespace GroupBy;
 
-/// <summary>작은 대화상자 (이름 입력, 확인, 안내). ImS에서 가져옴.</summary>
+/// <summary>작은 대화상자 (이름 입력, 확인, 안내).</summary>
 static class Dlg
 {
     static ThemedWindow Make(string title, double width, out StackPanel body)

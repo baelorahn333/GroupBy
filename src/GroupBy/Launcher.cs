@@ -5,7 +5,7 @@ using System.Windows;
 
 namespace GroupBy;
 
-/// <summary>항목 열기(이미 열린 창이면 그 창으로), 위치 열기, 끌어온 데이터를 항목으로 (ImS에서 가져옴).</summary>
+/// <summary>항목 열기(이미 열린 창이면 그 창으로), 위치 열기, 끌어온 데이터를 항목으로.</summary>
 static class Launcher
 {
     static readonly Dictionary<string, string> ExeCache = new();

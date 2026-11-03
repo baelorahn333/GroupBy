@@ -49,8 +49,6 @@ static class App
         _cts = new CancellationTokenSource();
         _ = Task.Run(() => PipeLoop(_cts.Token));
 
-        AskImsImport();
-
         if (!background)
         {
             var (x, y) = Native.CursorPos();
@@ -134,32 +132,6 @@ static class App
     {
         Log($"toggle {x} {y}");
         TogglePanel?.Invoke(x, y);
-    }
-
-    static void AskImsImport()
-    {
-        if (TestMode || Cfg.ImsImportDone || !File.Exists(ImsImport.DefaultPath)) return;
-        var answer = MessageBox.Show("ImS 그룹을 가져오시겠습니까?\nImS 설정은 변경되지 않습니다.", "GroupBy", MessageBoxButton.YesNo, MessageBoxImage.Question);
-        if (answer == MessageBoxResult.Yes) ImportIms();
-        Cfg.ImsImportDone = true;
-        Save();
-    }
-
-    /// <summary>ImS 그룹을 목록 그룹으로 덧붙인다. 가져온 그룹 수를 돌려준다.</summary>
-    public static int ImportIms()
-    {
-        try
-        {
-            var groups = ImsImport.Convert(File.ReadAllText(ImsImport.DefaultPath));
-            Cfg.Groups.AddRange(groups);
-            Save();
-            return groups.Count;
-        }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
-        {
-            Log("ImS 가져오기 실패: " + e.Message);
-            return 0;
-        }
     }
 
     static IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)

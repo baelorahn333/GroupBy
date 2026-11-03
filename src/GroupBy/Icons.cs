@@ -8,7 +8,7 @@ using System.Windows.Media.Imaging;
 
 namespace GroupBy;
 
-/// <summary>프로그램/파일/폴더/사이트 아이콘 가져오기 (ImS에서 가져옴).</summary>
+/// <summary>프로그램/파일/폴더/사이트 아이콘 가져오기.</summary>
 static class Icons
 {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

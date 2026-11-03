@@ -34,6 +34,5 @@ public class Config
     /// <summary>"taskbar"면 윈도우 작업표시줄 색을 따른다. 그 밖에는 skins 폴더의 스킨 이름.</summary>
     public string Skin { get; set; } = Skins.TaskbarId;
     public bool Autostart { get; set; } = true;
-    public bool ImsImportDone { get; set; }
     public List<Group> Groups { get; set; } = new();
 }

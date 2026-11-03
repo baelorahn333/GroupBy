@@ -391,15 +391,6 @@ partial class GroupPanel : ThemedWindow
             App.Save();
             ShowSettings();
         });
-        SettingRow("ImS 그룹 가져오기", null, () =>
-        {
-            if (!File.Exists(ImsImport.DefaultPath)) { Dlg.Info("ImS 설정 파일을 찾을 수 없습니다."); return; }
-            if (!Dlg.Confirm("ImS 그룹 가져오기", "ImS 그룹을 가져오시겠습니까?\nImS 설정은 변경되지 않습니다.", "가져오기")) return;
-            var count = App.ImportIms();
-            ShowHome();
-            ShowToast($"그룹 {count}개를 가져왔습니다.", null, null);
-            _root.Children.Add(_toast);
-        });
         var recent = App.Undo.Entries.Take(10).ToList();
         SettingRow("최근 이동 실행 취소", recent.Count == 0 ? "없음" : $"{recent.Count}건", () =>
         {

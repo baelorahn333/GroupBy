@@ -80,7 +80,7 @@ static class Native
 
     public class WinInfo { public IntPtr H; public uint Pid; public bool Min; }
 
-    /// <summary>화면에 보이는 일반 창 목록 (위에 있는 창부터). ImS에서 가져옴.</summary>
+    /// <summary>화면에 보이는 일반 창 목록 (위에 있는 창부터).</summary>
     public static List<WinInfo> TopWindows()
     {
         var res = new List<WinInfo>();
