@@ -19,7 +19,7 @@ function New-IconPng([int]$size) {
     $g.Clear([System.Drawing.Color]::Transparent)
     $blue = New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml('#A0BDDB'))
     $white = New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml('#F8FAFC'))
-    $cell = $size * 0.42; $gap = $size * 0.16; $r = $size * 0.11
+    $cell = $size * 0.47; $gap = $size * 0.06; $r = $size * 0.11
     $g.FillPath($blue, (New-RoundedRect 0 0 $cell $r))
     $g.FillPath($white, (New-RoundedRect ($cell + $gap) 0 $cell $r))
     $g.FillPath($white, (New-RoundedRect 0 ($cell + $gap) $cell $r))
