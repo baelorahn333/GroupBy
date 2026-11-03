@@ -19,8 +19,13 @@ static class Program
             SendToggle();
             return;
         }
+        RunApp(args.Contains("--background", StringComparer.OrdinalIgnoreCase));
+    }
 
-        bool background = args.Contains("--background", StringComparer.OrdinalIgnoreCase);
+    /// <summary>Main과 나눠 둔다. 같은 메서드에 있으면 신호만 보내는 실행도 WPF를 불러와 패널이 늦게 뜬다.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static void RunApp(bool background)
+    {
         var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
         app.DispatcherUnhandledException += (s, e) =>
         {
