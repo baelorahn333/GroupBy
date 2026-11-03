@@ -19,7 +19,8 @@ public static class FolderOps
 
     /// <summary>테스트에서 다른 드라이브 이동 실패를 흉내 내려고 바꿀 수 있다.</summary>
     internal static Action<string, string> DirectoryMove = Directory.Move;
-    internal static Action<string> DirectoryDelete = DeleteTree;
+    internal static Action<string> BeforeSourceDelete = _ => { };
+    internal static Action<string, string> FileMove = File.Move;
 
     /// <summary>folder 안에서 겹치지 않는 이름. a.mp4 → a (2).mp4 → a (3).mp4</summary>
     public static string UniqueName(string folder, string fileName)
@@ -162,7 +163,7 @@ public static class FolderOps
     static void MoveOrCopyFile(string source, string dest, TransferMode mode)
     {
         if (mode == TransferMode.Copy) { File.Copy(source, dest); return; }
-        File.Move(source, dest); // 드라이브가 달라도 .NET이 복사 후 삭제한다
+        FileMove(source, dest); // 드라이브가 달라도 .NET이 복사 후 삭제한다
     }
 
     /// <summary>복사 후 원본을 다 지우지 못했으면 true (파일은 대상에 모두 있다).</summary>
@@ -174,7 +175,9 @@ public static class FolderOps
             catch (IOException e) when (IsOtherVolume(e, source, dest)) { /* 복사 후 삭제 */ }
         }
 
-        try { CopyDirectory(source, dest); }
+        var copiedFiles = new List<string>();
+        var copiedDirs = new List<string>();
+        try { CopyDirectory(source, dest, copiedFiles, copiedDirs); }
         catch
         {
             try { DeleteTree(dest); }
@@ -183,7 +186,7 @@ public static class FolderOps
         }
         if (mode == TransferMode.Copy) return false;
 
-        try { DirectoryDelete(source); return false; }
+        try { BeforeSourceDelete(source); return !DeleteCopied(copiedFiles, copiedDirs); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
     }
 
@@ -200,11 +203,38 @@ public static class FolderOps
         Directory.Delete(folder, true);
     }
 
-    static void CopyDirectory(string source, string dest)
+    /// <summary>복사한 것만 원본에서 지운다. 복사하는 동안 새로 들어온 파일은 남긴다. 모두 지웠으면 true.</summary>
+    static bool DeleteCopied(List<string> files, List<string> dirs)
+    {
+        bool all = true;
+        foreach (var f in files)
+        {
+            try
+            {
+                if ((File.GetAttributes(f) & FileAttributes.ReadOnly) != 0) File.SetAttributes(f, FileAttributes.Normal);
+                File.Delete(f);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { all = false; }
+        }
+        foreach (var d in Enumerable.Reverse(dirs)) // 안쪽 폴더부터
+        {
+            try { Directory.Delete(d, false); } // 비어 있을 때만 지워진다
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { all = false; }
+        }
+        return all;
+    }
+
+    /// <summary>복사한 파일과 폴더를 기록한다. 원본을 지울 때 복사한 것만 지우려고.</summary>
+    static void CopyDirectory(string source, string dest, List<string> files, List<string> dirs)
     {
         Directory.CreateDirectory(dest);
-        foreach (var f in Directory.GetFiles(source)) File.Copy(f, Path.Combine(dest, Path.GetFileName(f)));
-        foreach (var d in Directory.GetDirectories(source)) CopyDirectory(d, Path.Combine(dest, Path.GetFileName(d)));
+        dirs.Add(source);
+        foreach (var f in Directory.GetFiles(source))
+        {
+            File.Copy(f, Path.Combine(dest, Path.GetFileName(f)));
+            files.Add(f);
+        }
+        foreach (var d in Directory.GetDirectories(source)) CopyDirectory(d, Path.Combine(dest, Path.GetFileName(d)), files, dirs);
     }
 
     static IEnumerable<string> AllFiles(string source, bool isDir) =>

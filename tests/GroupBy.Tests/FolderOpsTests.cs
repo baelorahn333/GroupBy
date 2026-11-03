@@ -175,13 +175,13 @@ public class FolderOpsTests : IDisposable
     }
 
     [Fact]
-    public void UndoLog_KeepsLatest30_AndPersists()
+    public void UndoLog_KeepsLatestUpToMax_AndPersists()
     {
         var log = new UndoLog(UndoFile);
-        for (int i = 0; i < 35; i++) log.Add(new UndoEntry($"a{i}", $"b{i}", DateTime.Now));
+        for (int i = 0; i < UndoLog.Max + 5; i++) log.Add(new UndoEntry($"a{i}", $"b{i}", DateTime.Now));
         var again = new UndoLog(UndoFile);
-        Assert.Equal(30, again.Entries.Count);
-        Assert.Equal("a34", again.Entries[0].From);
+        Assert.Equal(UndoLog.Max, again.Entries.Count);
+        Assert.Equal($"a{UndoLog.Max + 4}", again.Entries[0].From);
     }
 
     [Fact]

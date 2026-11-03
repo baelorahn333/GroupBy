@@ -30,6 +30,7 @@ partial class GroupPanel : ThemedWindow
     bool _atHome = true;
     Group _expandedGroup; // 크게 보기 중인 그룹
     const double ExpandedChromeHeight = 90; // 크게 보기에서 제목 줄과 아래 여백이 차지하는 높이
+    const double ExpandedCardHeight = 170; // 이동·복사를 묻는 카드가 보일 자리
     bool _closed;
     int _itemColumns = 4;
     double _rowStep; // 휠 한 칸에 움직일 높이 (0이면 기본 스크롤)
@@ -92,7 +93,7 @@ partial class GroupPanel : ThemedWindow
         Deactivated += (s, e) => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CloseIfLeft));
         KeyDown += (s, e) =>
         {
-            if (e.Key == Key.Escape) { if (_atHome) Close(); else ShowHome(); }
+            if (e.Key == Key.Escape && Ui.Busy == 0) { if (_atHome) Close(); else ShowHome(); } // 파일을 옮기는 중에는 닫지 않는다
         };
         Closed += (s, e) =>
         {
@@ -292,7 +293,7 @@ partial class GroupPanel : ThemedWindow
             e.Handled = true;
             if (e.Data.GetDataPresent(GroupDragFormat))
             {
-                e.Effects = DragDropEffects.Move;
+                e.Effects = DragDropEffects.Copy;
                 GroupDragOver(tile, g); // 순서 바꾸기는 칸을 밝히지 않는다 (밝아지면 안에 넣는 것처럼 보인다)
                 return;
             }
@@ -316,6 +317,7 @@ partial class GroupPanel : ThemedWindow
 
     void DropOnTile(Group g, IDataObject data)
     {
+        if (IsMoving(g)) return;
         if (g.IsFolder)
         {
             ShowGroup(g); // 옮길지 복사할지 그 폴더 화면에서 묻는다
@@ -370,7 +372,7 @@ partial class GroupPanel : ThemedWindow
         {
             // 크게 보기: 제목 줄과 위아래 여백을 뺀 화면 높이 안에서 아이콘이 다 보이게 한다
             var area = SystemParameters.WorkArea;
-            var available = area.Height - PanelLayout.ScreenMargin * 2 - ExpandedChromeHeight;
+            var available = area.Height - PanelLayout.ScreenMargin * 2 - ExpandedChromeHeight - (_pending != null ? ExpandedCardHeight : 0);
             var (columns, rows) = PanelLayout.ExpandedGrid(count, area.Width, available);
             _itemColumns = columns;
             SetWidth(Math.Max(NarrowestWidth, PanelLayout.ItemsWidth(columns)));
@@ -754,7 +756,7 @@ partial class GroupPanel : ThemedWindow
         menu.Add(Mi.Of("그룹 커버 추가...", () => PickCover(g), note: "사진이나 GIF를 그룹 칸에 표시합니다."));
         if (g.CoverImage != null) menu.Add(Mi.Of("그룹 커버 제거", () => SetCover(g, null)));
         if (g.IsFolder && Storage.IsOnDesktop(g.FolderPath, Launcher.Desktops) && Directory.Exists(g.FolderPath))
-            menu.Add(Mi.Of("저장소로 이동", () => MoveGroupToStorage(g), note: "폴더를 옮겨 바탕화면에서 없앱니다."));
+            menu.Add(Mi.Of("저장소로 이동", () => MoveGroupsToStorage(new List<Group> { g }), note: "폴더를 옮겨 바탕화면에서 없앱니다."));
         if (!g.IsFolder)
         {
             menu.Add(Mi.Line());
@@ -779,6 +781,7 @@ partial class GroupPanel : ThemedWindow
 
     void DeleteListGroup(Group g)
     {
+        if (IsMoving(g)) return;
         if (!Dlg.Confirm("그룹 삭제", $"'{g.Name}' 그룹을 삭제하시겠습니까?\n원본 파일은 삭제되지 않습니다.", "삭제")) return;
         RemoveGroup(g);
     }
@@ -825,6 +828,7 @@ partial class GroupPanel : ThemedWindow
     {
         Covers.Remove(g.CoverImage, App.P.CoversDir);
         g.CoverImage = cover;
+        Icons.ForgetCover(cover); // 지운 사본의 이름을 다시 쓸 수 있어 예전 그림이 남지 않게 한다
         App.Save();
         ShowHome();
     }
@@ -832,6 +836,7 @@ partial class GroupPanel : ThemedWindow
     /// <summary>폴더 그룹 삭제: 진짜 파일이 걸린 일이라 경고하고, 그룹만 지울지 폴더까지 지울지 고르게 한다.</summary>
     void DeleteFolderGroup(Group g)
     {
+        if (IsMoving(g)) return;
         var count = FolderOps.List(g.FolderPath).Count;
         var warning = $"⚠ 경고: 이 그룹은 실제 폴더에 연결되어 있습니다.\n{g.FolderPath}\n항목 {count}개\n\n"
                     + "• 그룹 삭제: 그룹만 삭제되며 폴더와 파일은 유지됩니다.\n"
@@ -891,8 +896,8 @@ partial class GroupPanel : ThemedWindow
         ShowToast(text, null, null);
 
         // 바탕화면 폴더는 저장소로 옮겨 바탕화면에서 없앨지 묻는다
-        foreach (var g in added.Where(g => Storage.IsOnDesktop(g.FolderPath, Launcher.Desktops)))
-            MoveGroupToStorage(g);
+        var onDesktop = added.Where(g => Storage.IsOnDesktop(g.FolderPath, Launcher.Desktops)).ToList();
+        if (onDesktop.Count > 0) MoveGroupsToStorage(onDesktop);
     }
 
     void OnDrop(object sender, DragEventArgs e)

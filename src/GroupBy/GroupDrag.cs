@@ -18,6 +18,7 @@ partial class GroupPanel
 
     void StartGroupDrag(FrameworkElement tile, FrameworkElement stack, FrameworkElement slot, Group g)
     {
+        if (Ui.Busy != 0) return; // 파일을 옮기는 중에는 끝난 뒤 화면이 다시 그려지므로 끌지 않는다
         var ghost = GhostOf(stack);
         BeginGroupDrag(tile, stack, slot, g);
         ghost.IsOpen = true;
@@ -48,7 +49,7 @@ partial class GroupPanel
         }
         tile.GiveFeedback += follow;
         tile.QueryContinueDrag += query;
-        try { DragDrop.DoDragDrop(tile, data, DragDropEffects.Move | DragDropEffects.Copy); }
+        try { DragDrop.DoDragDrop(tile, data, DragDropEffects.Copy); } // 다른 프로그램이 원본을 옮기지 못하게 복사만 허용한다
         finally
         {
             tile.GiveFeedback -= follow;
@@ -66,12 +67,13 @@ partial class GroupPanel
         if (target == null) { Dlg.Info("이 위치로는 내보낼 수 없습니다. 탐색기의 파일 목록이나 바탕화면에 놓으십시오."); return; }
         if (!Directory.Exists(g.FolderPath)) { Dlg.Info("그룹 폴더를 찾을 수 없습니다.\n" + g.FolderPath); return; }
 
-        var choice = GroupOut.ChoiceFor(g.FolderPath, target, Launcher.IsProtectedFolder(g.FolderPath));
+        bool holdsOthers = GroupOut.ContainsOthers(Cfg, g); // 옮기면 저장소나 다른 그룹이 함께 끊어진다
+        var choice = GroupOut.ChoiceFor(g.FolderPath, target, Launcher.IsProtectedFolder(g.FolderPath) || holdsOthers);
         if (choice == GroupOutChoice.Refuse) { Dlg.Info("그룹 폴더를 자신의 안으로 내보낼 수 없습니다."); return; }
 
-        var note = choice == GroupOutChoice.MoveOrCopy
-            ? "\n\n• 이동: 폴더를 옮기고 그룹을 삭제합니다.\n• 복사: 사본을 만들고 그룹을 유지합니다."
-            : "\n\n이 위치에는 복사만 할 수 있습니다. 그룹은 유지됩니다.";
+        var note = choice == GroupOutChoice.MoveOrCopy ? "\n\n• 이동: 폴더를 옮기고 그룹을 삭제합니다.\n• 복사: 사본을 만들고 그룹을 유지합니다."
+            : holdsOthers ? "\n\n이 폴더 안에 저장소나 다른 그룹이 있어 복사만 할 수 있습니다. 그룹은 유지됩니다."
+            : "\n\n복사만 할 수 있습니다. 그룹은 유지됩니다.";
         var options = choice == GroupOutChoice.MoveOrCopy ? new[] { "취소", "복사", "이동" } : new[] { "취소", "복사" };
         var pick = Dlg.Choose("그룹 내보내기", $"'{g.Name}' 폴더를 다음 위치로 내보내시겠습니까?\n{target}{note}", options);
         if (pick <= 0) return;
@@ -83,9 +85,14 @@ partial class GroupPanel
         var from = g.FolderPath;
         ShowToast("처리 중입니다...", null, null, sticky: true);
         Ui.Busy++;
+        _moving.Add(g);
         TransferResult r;
         try { r = await Task.Run(() => FolderOps.Transfer(from, target, mode, null)); }
-        finally { Ui.Busy--; }
+        finally
+        {
+            Ui.Busy--;
+            _moving.Remove(g);
+        }
         HideToast();
         if (!r.Ok) { ReportFailures(new() { $"{g.Name}: {r.Error}" }); return; }
 

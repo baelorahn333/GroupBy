@@ -132,7 +132,6 @@ static class Ui
         return b;
     }
 
-    /// <summary>파일·폴더 고르는 창. 떠 있는 동안 패널이 닫히지 않게 한다.</summary>
     /// <summary>표준 스크롤 막대 모양: 위아래로 움직이는 막대 하나. 색은 스킨에서 가져온다.</summary>
     public static ControlTemplate ScrollBarTemplate()
     {
@@ -165,6 +164,7 @@ static class Ui
             """);
     }
 
+    /// <summary>파일·폴더 고르는 창. 떠 있는 동안 패널이 닫히지 않는다.</summary>
     public static bool? Modal(Microsoft.Win32.CommonDialog d)
     {
         Busy++;
