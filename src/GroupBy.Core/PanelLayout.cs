@@ -11,6 +11,21 @@ public record PanelLayout(double InnerWidth, double Gap, double BoxSize, double 
 
     public static PanelLayout Default { get; } = Make();
 
+    /// <summary>그룹 칸 cols열에 맞는 창 폭 (칸 크기는 그대로)</summary>
+    public static double GroupWidth(int cols) => Padding * 2 + cols * Default.BoxSize + (cols - 1) * Default.Gap;
+
+    /// <summary>항목 cols열에 맞는 창 폭</summary>
+    public static double ItemsWidth(int cols) => Padding * 2 - ItemOverhang * 2 + cols * Default.ItemWidth;
+
+    public static int MaxGroupColumns(double screenWidth) => Math.Max(1, (int)((screenWidth - Padding * 2 + Default.Gap) / (Default.BoxSize + Default.Gap)));
+    public static int MaxItemColumns(double screenWidth) => Math.Max(1, (int)((screenWidth - Padding * 2 + ItemOverhang * 2) / Default.ItemWidth));
+
+    /// <summary>그룹 칸 rows행이 보이는 스크롤 영역 높이</summary>
+    public static double GroupViewport(int rows) => rows * Default.TileHeight + (rows - 1) * Default.Gap + Padding;
+
+    /// <summary>항목 rows행이 보이는 스크롤 영역 높이</summary>
+    public static double ItemsViewport(int rows) => rows * Default.ItemHeight + Padding;
+
     static PanelLayout Make()
     {
         const double gap = 12;

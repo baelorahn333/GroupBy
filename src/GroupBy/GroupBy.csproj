@@ -12,6 +12,8 @@
     <Version>0.1.0</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <StartupObject>GroupBy.Program</StartupObject>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
+    <TieredPGO>false</TieredPGO>
     <ApplicationIcon>../../assets/GroupBy.ico</ApplicationIcon>
   </PropertyGroup>
 

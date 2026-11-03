@@ -35,6 +35,11 @@ static class Native
     [DllImport("user32.dll")] static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
     [DllImport("user32.dll")] static extern uint GetDpiForSystem();
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    [DllImport("psapi.dll")] static extern bool EmptyWorkingSet(IntPtr process);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder sb, int n);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder sb, int n);
     [DllImport("shell32.dll")] static extern IntPtr SHAppBarMessage(uint msg, ref APPBARDATA data);
     [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr h, int attr, ref int v, int size);
@@ -48,6 +53,25 @@ static class Native
     {
         var sb = new StringBuilder(256);
         GetClassName(GetForegroundWindow(), sb, 256);
+        return sb.ToString();
+    }
+
+    public static void TrimWorkingSet() => EmptyWorkingSet(GetCurrentProcess());
+
+    /// <summary>마우스 아래 최상위 창과 그 종류 이름</summary>
+    public static (IntPtr Window, string Class) WindowAtCursor()
+    {
+        GetCursorPos(out var p);
+        var root = GetAncestor(WindowFromPoint(p), 2 /*GA_ROOT*/);
+        var sb = new StringBuilder(256);
+        GetClassName(root, sb, 256);
+        return (root, sb.ToString());
+    }
+
+    public static string WindowTitle(IntPtr h)
+    {
+        var sb = new StringBuilder(512);
+        GetWindowText(h, sb, 512);
         return sb.ToString();
     }
 

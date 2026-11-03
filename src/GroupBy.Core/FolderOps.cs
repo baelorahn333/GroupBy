@@ -82,6 +82,14 @@ public static class FolderOps
             .Any(s => s.StartsWith(p, StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>놓은 곳의 폴더: 마우스 아래 항목(name)이 하위 폴더면 그 폴더, 아니면 현재 폴더.</summary>
+    public static string DropTarget(string current, string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return current;
+        var sub = Path.Combine(current, name);
+        return Directory.Exists(sub) ? sub : current;
+    }
+
     /// <summary>경로의 마지막 세 조각: OneDrive › 바탕 화면 › 영화</summary>
     public static string Trail(string path)
     {

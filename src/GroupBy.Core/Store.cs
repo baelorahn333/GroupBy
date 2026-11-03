@@ -73,6 +73,8 @@ public static class Store
             if (g.Kind == "folder" && string.IsNullOrWhiteSpace(g.FolderPath)) g.Kind = "list";
         }
         if (string.IsNullOrWhiteSpace(c.Skin)) c.Skin = defaults.Skin;
+        if (c.GroupGrid is not { IsValid: true }) c.GroupGrid = defaults.GroupGrid;
+        if (c.ItemGrid is not { IsValid: true }) c.ItemGrid = defaults.ItemGrid;
         return c;
     }
 }

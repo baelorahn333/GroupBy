@@ -21,9 +21,12 @@ partial class GroupPanel : ThemedWindow
 
     readonly double _anchorX; // 패널 가운데로 삼을 X (DIP)
     readonly StackPanel _root = new();
+    readonly StackPanel _top = new();    // 스크롤 밖: 제목 줄
+    readonly ScrollViewer _scroll = new();
     readonly StackPanel _footer = new(); // 스크롤 밖: 확인 카드, 알림 줄
     Group _open; // null이면 그룹 목록 화면
     bool _atHome = true;
+    int _itemColumns = 4;
 
     static Config Cfg => App.Cfg;
     static PanelLayout L => PanelLayout.Default;
@@ -50,18 +53,19 @@ partial class GroupPanel : ThemedWindow
         Left = -10000; Top = -10000;
         AllowDrop = true;
 
-        var scroll = new ScrollViewer
-        {
-            Content = _root, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-            MaxHeight = SystemParameters.PrimaryScreenHeight * 0.75,
-        };
-        _root.Margin = new Thickness(PanelLayout.Padding);
+        // 스크롤 막대는 숨기고 휠로만 움직인다 (칸 폭을 가리지 않게)
+        _scroll.Content = _root;
+        _scroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        _root.Margin = new Thickness(PanelLayout.Padding, 0, PanelLayout.Padding, PanelLayout.Padding);
+        _top.Margin = new Thickness(PanelLayout.Padding, PanelLayout.Padding, PanelLayout.Padding, 0);
+        DockPanel.SetDock(_top, Dock.Top);
         _footer.Margin = new Thickness(PanelLayout.Padding, -PanelLayout.Padding, PanelLayout.Padding, PanelLayout.Padding);
         _footer.Visibility = Visibility.Collapsed;
         DockPanel.SetDock(_footer, Dock.Bottom);
         var layout = new DockPanel();
+        layout.Children.Add(_top);
         layout.Children.Add(_footer);
-        layout.Children.Add(scroll);
+        layout.Children.Add(_scroll);
         Shell.Child = layout;
 
         SizeChanged += (s, e) => Place();
@@ -77,6 +81,7 @@ partial class GroupPanel : ThemedWindow
             _toastTimer?.Stop();
             _leftTimer?.Stop();
             if (_current == this) _current = null;
+            Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(App.TrimMemory));
         };
         DragOver += OnDragOver;
         Drop += OnDrop;
@@ -132,9 +137,13 @@ partial class GroupPanel : ThemedWindow
         DockPanel.SetDock(gear, Dock.Right);
         header.Children.Add(gear);
         header.Children.Add(Ui.Label("GroupBy", 16, Ui.Text, FontWeights.Medium));
-        _root.Children.Add(header);
+        _top.Children.Add(header);
 
-        var grid = new WrapPanel { Width = L.InnerWidth + L.Gap, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
+        var area = SystemParameters.WorkArea.Width;
+        int cols = Cfg.GroupGrid.ColumnsFor(Cfg.Groups.Count + 1, PanelLayout.MaxGroupColumns(area));
+        Width = Math.Max(240, PanelLayout.GroupWidth(cols));
+        _scroll.MaxHeight = Math.Min(_scroll.MaxHeight, PanelLayout.GroupViewport(Cfg.GroupGrid.Rows));
+        var grid = new WrapPanel { Width = cols * (L.BoxSize + L.Gap), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
         foreach (var g in Cfg.Groups) grid.Children.Add(GroupTile(g));
         grid.Children.Add(NewGroupTile());
         _root.Children.Add(grid);
@@ -235,8 +244,9 @@ partial class GroupPanel : ThemedWindow
         ClearView(atHome: false, open: g);
         if (g.IsFolder) { ShowFolder(g); return; }
 
-        _root.Children.Add(Header(g.Name, ShowHome, "그룹 목록", () => Rename(g)));
+        _top.Children.Add(Header(g.Name, ShowHome, "그룹 목록", () => Rename(g)));
         var items = g.Items.ToList();
+        SizeForItems(items.Count);
         if (items.Count == 0)
         {
             var empty = Ui.Label("파일이나 사이트를 여기로 끌어다 놓으십시오.", 12, Ui.SubText);
@@ -248,9 +258,17 @@ partial class GroupPanel : ThemedWindow
         _root.Children.Add(ItemGrid(g, items));
     }
 
+    /// <summary>항목 배열에 맞춰 창 폭과 보이는 행 수를 정한다.</summary>
+    void SizeForItems(int count)
+    {
+        _itemColumns = Cfg.ItemGrid.ColumnsFor(count, PanelLayout.MaxItemColumns(SystemParameters.WorkArea.Width));
+        Width = Math.Max(240, PanelLayout.ItemsWidth(_itemColumns));
+        _scroll.MaxHeight = Math.Min(_scroll.MaxHeight, PanelLayout.ItemsViewport(Cfg.ItemGrid.Rows));
+    }
+
     FrameworkElement ItemGrid(Group g, List<Item> items)
     {
-        var wrap = new WrapPanel { Width = L.ItemWidth * 4, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-PanelLayout.ItemOverhang, 0, -PanelLayout.ItemOverhang, 0) };
+        var wrap = new WrapPanel { Width = L.ItemWidth * _itemColumns, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-PanelLayout.ItemOverhang, 0, -PanelLayout.ItemOverhang, 0) };
         for (int i = 0; i < items.Count; i++) wrap.Children.Add(ItemTile(g, items[i], i));
         return wrap;
     }
@@ -297,8 +315,9 @@ partial class GroupPanel : ThemedWindow
     }
 
     /// <summary>
-    /// 항목을 끌기 시작한다. 패널 안에 놓으면 순서 바꾸기, 다른 폴더에 놓으면 복사다.
-    /// 목록 그룹은 원본 위치만 기억하므로 복사만 된다. 폴더 그룹은 기본이 복사이고 Shift를 누르면 옮긴다.
+    /// 항목을 끌기 시작한다. 패널 안에 놓으면 순서 바꾸기다.
+    /// 탐색기·바탕화면에 놓으면 탐색기가 처리하기 전에 가로채서 이동·복사·취소를 묻는다.
+    /// 그 밖의 프로그램(메일 등)에 놓으면 그 프로그램이 복사해 간다.
     /// </summary>
     void StartDragOut(FrameworkElement tile, Group g, Item it, int index)
     {
@@ -312,8 +331,20 @@ partial class GroupPanel : ThemedWindow
         }
         else if (g.IsFolder) return; // 끌어낼 파일이 없음
 
-        var allowed = g.IsFolder ? DragDropEffects.Copy | DragDropEffects.Move : DragDropEffects.Copy;
-        DragDrop.DoDragDrop(tile, data, allowed);
+        IntPtr droppedOn = IntPtr.Zero;
+        void OnQuery(object s, QueryContinueDragEventArgs e)
+        {
+            if (e.EscapePressed || (e.KeyStates & DragDropKeyStates.LeftMouseButton) != 0) return;
+            var (window, cls) = Native.WindowAtCursor();
+            if (path == null || !FocusRule.StaysOpenOver(cls)) return;
+            droppedOn = window;
+            e.Action = DragAction.Cancel;
+            e.Handled = true;
+        }
+        tile.QueryContinueDrag += OnQuery;
+        DragDrop.DoDragDrop(tile, data, DragDropEffects.Copy);
+        tile.QueryContinueDrag -= OnQuery;
+        if (droppedOn != IntPtr.Zero) AskDragOut(g, it, path, droppedOn);
     }
 
     /// <summary>끌어낼 파일 경로. 사이트와 프로그램은 임시 폴더에 .url·바로가기를 만들어 건넨다. 원본이 없으면 null.</summary>
@@ -388,15 +419,10 @@ partial class GroupPanel : ThemedWindow
     {
         HideToast();
         ClearView(atHome: false);
-        _root.Children.Add(Header("설정", ShowHome, "그룹 목록"));
+        _top.Children.Add(Header("설정", ShowHome, "그룹 목록"));
 
-        SettingRow("컴퓨터 시작 시 실행", Cfg.Autostart ? "켜짐" : "꺼짐", () =>
-        {
-            Cfg.Autostart = !Cfg.Autostart;
-            App.SetAutostart(Cfg.Autostart);
-            App.Save();
-            ShowSettings();
-        });
+        SettingRow("그룹 배열", Cfg.GroupGrid.ToString(), () => ChooseGrid("그룹 배열", Cfg.GroupGrid, g => Cfg.GroupGrid = g));
+        SettingRow("그룹 안 아이콘 배열", Cfg.ItemGrid.ToString(), () => ChooseGrid("아이콘 배열", Cfg.ItemGrid, g => Cfg.ItemGrid = g));
         var recent = App.Undo.Entries.Take(10).ToList();
         SettingRow("최근 이동 실행 취소", recent.Count == 0 ? "없음" : $"{recent.Count}건", () =>
         {
@@ -483,6 +509,28 @@ partial class GroupPanel : ThemedWindow
             App.Save();
         }
         ShowGroup(g);
+    }
+
+    /// <summary>배열 고르기: 자주 쓰는 배열 또는 직접 입력.</summary>
+    void ChooseGrid(string title, GridSize current, Action<GridSize> apply)
+    {
+        void Set(GridSize g)
+        {
+            apply(g);
+            App.Save();
+            ShowSettings();
+        }
+        var menu = new[] { GridSize.SingleRow, new GridSize(3, 3), new GridSize(4, 4), new GridSize(5, 5) }
+            .Select(g => Mi.Of(g.ToString(), () => Set(g), check: g == current)).ToList();
+        menu.Add(Mi.Line());
+        menu.Add(Mi.Of("직접 입력...", () =>
+        {
+            var text = Dlg.Input(title + " (열×행, 예: 6x2)", current.IsSingleRow ? "6x2" : $"{current.Columns}x{current.Rows}");
+            if (text == null) return;
+            if (GridSize.TryParse(text, out var g)) Set(g);
+            else Dlg.Info($"배열을 확인하십시오. 열은 1~{GridSize.MaxColumns}, 행은 1~{GridSize.MaxRows}까지 입력할 수 있습니다.");
+        }));
+        PopupMenu.ShowAt(MouseDip(), menu);
     }
 
     void SettingRow(string text, string value, Action click)
@@ -684,6 +732,10 @@ partial class GroupPanel : ThemedWindow
         _open = open;
         if (open is not { IsFolder: true }) StopWatching();
         _root.Children.Clear();
+        _top.Children.Clear();
+        Width = PanelLayout.Width;
+        _scroll.MaxHeight = SystemParameters.PrimaryScreenHeight * 0.75;
+        _scroll.ScrollToTop();
     }
 
     /// <summary>뒤로 버튼 + 제목. onTitle을 주면 제목을 눌러 이름을 바꿀 수 있다.</summary>

@@ -40,7 +40,7 @@ static class App
         Cfg = Store.Load(P, out bool settingsBroken);
         ApplySkin();
         SystemEvents.UserPreferenceChanged += (s, e) => { if (e.Category == UserPreferenceCategory.General) ApplySkin(); };
-        SetAutostart(Cfg.Autostart);
+        RemoveOldAutostart();
 
         _msgWindow = new HwndSource(new HwndSourceParameters("GroupBy.Msg") { Width = 0, Height = 0, WindowStyle = 0 });
         _msgWindow.AddHook(WndProc);
@@ -114,19 +114,25 @@ static class App
         Application.Current.Shutdown();
     }
 
-    /// <summary>컴퓨터를 켤 때 조용히 시작. 개발 중(bin 폴더에서 실행)에는 등록하지 않는다.</summary>
-    public static void SetAutostart(bool on)
+    /// <summary>예전 버전이 등록한 자동 시작을 지운다. GroupBy는 아이콘을 눌렀을 때만 실행된다.</summary>
+    static void RemoveOldAutostart()
     {
-        var exe = Environment.ProcessPath ?? "";
-        if (exe.Contains(@"\bin\", StringComparison.OrdinalIgnoreCase)) return;
         try
         {
-            using var k = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true);
-            if (k == null) return;
-            if (on) k.SetValue("GroupBy", $"\"{exe}\" --background");
-            else k.DeleteValue("GroupBy", false);
+            using var k = Registry.CurrentUser.OpenSubKey(@"SoftwareMicrosoftWindowsCurrentVersionRun", true);
+            k?.DeleteValue("GroupBy", false);
         }
-        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException) { Log("자동 시작 설정 실패: " + e.Message); }
+        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException) { Log("자동 시작 삭제 실패: " + e.Message); }
+    }
+
+    /// <summary>패널이 닫혀 있는 동안 메모리를 최대한 돌려준다.</summary>
+    public static void TrimMemory()
+    {
+        Icons.ClearCache();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        Native.TrimWorkingSet();
     }
 
     static void RaiseToggle(int x, int y)

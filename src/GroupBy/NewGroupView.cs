@@ -34,7 +34,7 @@ partial class GroupPanel
     void ShowNewGroup(bool focusName = false)
     {
         ClearView(atHome: false);
-        _root.Children.Add(Header("새 그룹", ShowHome, "그룹 목록"));
+        _top.Children.Add(Header("새 그룹", ShowHome, "그룹 목록"));
 
         var nameLabel = Ui.Label("그룹 이름", 12, Ui.SubText);
         nameLabel.Margin = new Thickness(0, 0, 0, 6);

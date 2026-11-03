@@ -123,6 +123,9 @@ static class Icons
         return img;
     }
 
+    /// <summary>패널을 닫을 때 아이콘 그림을 메모리에서 내린다.</summary>
+    public static void ClearCache() => Cache.Clear();
+
     public static void Forget(Item it)
     {
         foreach (var k in Cache.Keys.Where(k => k.StartsWith("i|" + it.Kind + "|" + it.Target)).ToList()) Cache.Remove(k);

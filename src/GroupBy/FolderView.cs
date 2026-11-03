@@ -25,12 +25,12 @@ partial class GroupPanel
         DockPanel.SetDock(openBtn, Dock.Right);
         header.Children.Insert(0, openBtn);
         header.Margin = new Thickness(0, 0, 0, 4);
-        _root.Children.Add(header);
+        _top.Children.Add(header);
 
         var trail = Ui.Label(FolderOps.Trail(g.FolderPath), 11, Ui.SubText);
         trail.ToolTip = g.FolderPath;
         trail.Margin = new Thickness(0, 0, 0, PanelLayout.Padding);
-        _root.Children.Add(trail);
+        _top.Children.Add(trail);
 
         if (!Directory.Exists(g.FolderPath))
         {
@@ -50,6 +50,7 @@ partial class GroupPanel
         }
 
         var items = FolderOps.List(g.FolderPath).Select(Launcher.FromPath).ToList();
+        SizeForItems(items.Count);
         if (items.Count == 0)
         {
             var empty = Ui.Label("파일을 여기로 끌어다 놓으십시오.", 13, Ui.SubText);
@@ -223,6 +224,64 @@ partial class GroupPanel
             Background = Ui.Faint, Margin = new Thickness(0, 12, 0, 0), Child = sp,
         };
         return card;
+    }
+
+    // ───────── 그룹 밖으로 내보내기 ─────────
+    /// <summary>놓은 폴더를 찾아 이동·복사·취소를 묻는다.</summary>
+    void AskDragOut(Group g, Item it, string path, IntPtr window)
+    {
+        var folder = Launcher.FolderAtCursor(window);
+        if (folder == null) { Dlg.Info("이 위치로는 내보낼 수 없습니다. 일반 폴더에 놓으십시오."); return; }
+        if (FolderOps.Classify(path, folder) == DropAction.Skip && Path.GetDirectoryName(path.TrimEnd('\\')) is { } here
+            && string.Equals(here.TrimEnd('\\'), folder.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
+
+        // 프로그램 바로 가기·사이트는 임시 파일이라 이동해도 원본에 영향이 없다
+        bool isDir = Directory.Exists(path);
+        bool canMove = !(isDir && Launcher.IsProtectedFolder(path));
+        var options = canMove ? new[] { "취소", "복사", "이동" } : new[] { "취소", "복사" };
+        var note = !canMove ? "\n\n보호된 폴더이므로 이동할 수 없습니다."
+                 : g.IsFolder ? "" : "\n\n이동하면 그룹에서 제거됩니다.";
+        var pick = Dlg.Choose("그룹 밖으로 내보내기", $"'{it.Name}'을(를) 다음 폴더로 내보내시겠습니까?\n{FolderOps.Trail(folder)}{note}", options);
+        if (pick <= 0) return;
+        RunDragOut(g, it, path, folder, pick == 2 ? TransferMode.Move : TransferMode.Copy);
+    }
+
+    async void RunDragOut(Group g, Item it, string path, string folder, TransferMode mode)
+    {
+        ShowToast("처리 중입니다...", null, null, sticky: true);
+        Ui.Busy++;
+        TransferResult r;
+        try { r = await Task.Run(() => FolderOps.Transfer(path, folder, mode, null)); }
+        finally { Ui.Busy--; }
+        HideToast();
+        if (!r.Ok) { ReportFailures(new() { $"{it.Name}: {r.Error}" }); return; }
+
+        var name = Path.GetFileName(r.Dest);
+        if (mode == TransferMode.Copy) ShowToast($"{name}을(를) 복사했습니다.", null, null);
+        else
+        {
+            var entry = new UndoEntry(path, r.Dest, DateTime.Now);
+            App.Undo.Add(entry);
+            int index = g.Items.IndexOf(it);
+            if (index >= 0)
+            {
+                g.Items.RemoveAt(index);
+                App.Save();
+            }
+            ShowToast($"{name}을(를) 이동했습니다.", "실행 취소", () =>
+            {
+                var back = App.Undo.Undo(entry);
+                if (!back.Ok) { ReportFailures(new() { $"{name}: {back.Error}" }); return; }
+                if (index >= 0)
+                {
+                    g.Items.Insert(Math.Min(index, g.Items.Count), it);
+                    App.Save();
+                }
+                if (_open == g) ShowGroup(g);
+            });
+        }
+        if (_open == g) ShowGroup(g);
+        if (r.Error.Length > 0) Dlg.Info($"{name}: {r.Error}");
     }
 
     /// <summary>이동·복사는 오래 걸릴 수 있어 화면이 멈추지 않게 뒤에서 처리한다.</summary>

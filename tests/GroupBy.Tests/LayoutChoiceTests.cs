@@ -1,0 +1,97 @@
+namespace GroupBy.Tests;
+
+public class LayoutChoiceTests
+{
+    [Theory]
+    [InlineData("3x3", 3, 3)]
+    [InlineData("4*4", 4, 4)]
+    [InlineData("6×2", 6, 2)]
+    [InlineData(" 5 x 1 ", 5, 1)]
+    public void Parse_Valid(string text, int cols, int rows)
+    {
+        Assert.True(GridSize.TryParse(text, out var g));
+        Assert.Equal(new GridSize(cols, rows), g);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("abc")]
+    [InlineData("0x3")]
+    [InlineData("3x0")]
+    [InlineData("13x2")]
+    [InlineData("2x31")]
+    public void Parse_Invalid(string text) => Assert.False(GridSize.TryParse(text, out _));
+
+    [Fact]
+    public void ToString_AndSingleRow()
+    {
+        Assert.Equal("3×3", new GridSize(3, 3).ToString());
+        Assert.Equal("가로 한 줄", GridSize.SingleRow.ToString());
+    }
+
+    [Fact]
+    public void SingleRow_UsesAllItems_UpToMax()
+    {
+        Assert.Equal(7, GridSize.SingleRow.ColumnsFor(7, 12));
+        Assert.Equal(12, GridSize.SingleRow.ColumnsFor(40, 12));
+        Assert.Equal(2, GridSize.SingleRow.ColumnsFor(1, 12)); // 너무 좁아지지 않게
+        Assert.Equal(4, new GridSize(4, 4).ColumnsFor(99, 12));
+        Assert.Equal(5, new GridSize(9, 2).ColumnsFor(3, 5));  // 화면에 들어가는 만큼만
+    }
+
+    [Theory]
+    [InlineData(3, 300)]
+    [InlineData(4, 394)]
+    public void GroupWidth_KeepsTileSize(int cols, double width) =>
+        Assert.Equal(width, PanelLayout.GroupWidth(cols));
+
+    [Fact]
+    public void ItemWidth_FourColumnsIsDefaultPanel() => Assert.Equal(300, PanelLayout.ItemsWidth(4));
+
+    [Fact]
+    public void MaxColumns_FitsScreen()
+    {
+        Assert.Equal(16, PanelLayout.MaxGroupColumns(1536));
+        Assert.True(PanelLayout.GroupWidth(PanelLayout.MaxGroupColumns(1536)) <= 1536);
+    }
+
+    [Fact]
+    public void Config_DefaultsAndRoundTrip()
+    {
+        using var t = new TempDir();
+        var p = new Paths(t.Path); p.EnsureDirs();
+        var c = Store.Load(p);
+        Assert.Equal(new GridSize(3, 3), c.GroupGrid);
+        Assert.Equal(new GridSize(4, 4), c.ItemGrid);
+        c.GroupGrid = new GridSize(5, 2);
+        c.ItemGrid = GridSize.SingleRow;
+        Store.Save(c, p);
+        var r = Store.Load(p);
+        Assert.Equal(new GridSize(5, 2), r.GroupGrid);
+        Assert.True(r.ItemGrid.IsSingleRow);
+    }
+
+    [Fact]
+    public void Load_BadGrid_FallsBack()
+    {
+        using var t = new TempDir();
+        var p = new Paths(t.Path); p.EnsureDirs();
+        File.WriteAllText(p.ConfigFile, """{"GroupGrid":{"Columns":99,"Rows":-1},"ItemGrid":null}""");
+        var c = Store.Load(p);
+        Assert.Equal(new GridSize(3, 3), c.GroupGrid);
+        Assert.Equal(new GridSize(4, 4), c.ItemGrid);
+    }
+
+    [Theory]
+    [InlineData(@"C:\a", "폴더", true)]
+    [InlineData(@"C:\a", "없는이름", false)]
+    [InlineData(@"C:\a", "", false)]
+    [InlineData(@"C:\a", null, false)]
+    public void DropTarget(string _, string? name, bool sub)
+    {
+        using var t = new TempDir();
+        t.Sub("폴더");
+        var r = FolderOps.DropTarget(t.Path, name);
+        Assert.Equal(sub ? Path.Combine(t.Path, "폴더") : t.Path, r);
+    }
+}

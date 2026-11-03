@@ -106,6 +106,52 @@ static class Launcher
         Environment.SpecialFolder.ApplicationData, Environment.SpecialFolder.LocalApplicationData,
     }.Select(Environment.GetFolderPath).Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads")).ToArray();
 
+    /// <summary>마우스 아래 탐색기·바탕화면의 폴더. 아이콘이 하위 폴더 위면 그 폴더. 찾지 못하면 null.</summary>
+    public static string FolderAtCursor(IntPtr window)
+    {
+        var current = ExplorerFolder(window) ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+        if (string.IsNullOrEmpty(current) || !Directory.Exists(current)) return null;
+        return FolderOps.DropTarget(current, NameUnderCursor());
+    }
+
+    /// <summary>탐색기 창이 보여 주는 폴더. 바탕화면이면 null. 탭이 여러 개면 창 제목으로 활성 탭을 고른다.</summary>
+    static string ExplorerFolder(IntPtr window)
+    {
+        try
+        {
+            var found = new List<(string Name, string Path)>();
+            dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("Shell.Application"));
+            foreach (dynamic w in shell.Windows())
+            {
+                if (new IntPtr((long)w.HWND) != window) continue;
+                string url = w.LocationURL;
+                if (Uri.TryCreate(url, UriKind.Absolute, out var u) && u.IsFile) found.Add(((string)w.LocationName, u.LocalPath));
+            }
+            if (found.Count == 0) return null;
+            var title = Native.WindowTitle(window);
+            return found.FirstOrDefault(f => title.StartsWith(f.Name, StringComparison.OrdinalIgnoreCase)).Path ?? found[0].Path;
+        }
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException or InvalidCastException)
+        {
+            App.Log("탐색기 폴더 찾기 실패: " + e.Message);
+            return null;
+        }
+    }
+
+    /// <summary>마우스 아래 항목의 이름 (폴더 아이콘 위에 놓았는지 보려고).</summary>
+    static string NameUnderCursor()
+    {
+        try
+        {
+            var (x, y) = Native.CursorPos();
+            return System.Windows.Automation.AutomationElement.FromPoint(new Point(x, y))?.Current.Name;
+        }
+        catch (Exception e) when (e is System.Windows.Automation.ElementNotAvailableException or System.Runtime.InteropServices.COMException or InvalidOperationException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>기본 브라우저 exe 경로. 찾지 못하면 null.</summary>
     public static string DefaultBrowser()
     {

@@ -33,6 +33,9 @@ public class Config
     public int Version { get; set; } = 1;
     /// <summary>"taskbar"면 윈도우 작업표시줄 색을 따른다. 그 밖에는 skins 폴더의 스킨 이름.</summary>
     public string Skin { get; set; } = Skins.TaskbarId;
-    public bool Autostart { get; set; } = true;
+    /// <summary>그룹 목록 배열</summary>
+    public GridSize GroupGrid { get; set; } = new(3, 3);
+    /// <summary>그룹 안 아이콘 배열</summary>
+    public GridSize ItemGrid { get; set; } = new(4, 4);
     public List<Group> Groups { get; set; } = new();
 }
