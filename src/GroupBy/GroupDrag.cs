@@ -1,3 +1,4 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -22,14 +23,105 @@ partial class GroupPanel
         ghost.IsOpen = true;
         MoveGhost(ghost);
         GiveFeedbackEventHandler follow = (s, e) => MoveGhost(ghost);
+
+        // 탐색기·바탕화면에 놓으면 탐색기가 처리하기 전에 가로채서 이동·복사·취소를 묻는다
+        IntPtr droppedOn = IntPtr.Zero;
+        string droppedClass = null;
+        (int X, int Y) droppedAt = default;
+        QueryContinueDragEventHandler query = (s, e) =>
+        {
+            if (e.EscapePressed || (e.KeyStates & DragDropKeyStates.LeftMouseButton) != 0) return;
+            var (window, cls) = Native.WindowAtCursor();
+            if (!g.IsFolder || !FocusRule.StaysOpenOver(cls)) return;
+            droppedOn = window;
+            droppedClass = cls;
+            droppedAt = Native.CursorPos();
+            e.Action = DragAction.Cancel;
+            e.Handled = true;
+        };
+
+        var data = new DataObject(GroupDragFormat, g.Id);
+        if (g.IsFolder && Directory.Exists(g.FolderPath))
+        {
+            data.SetData(DataFormats.FileDrop, new[] { g.FolderPath }); // 다른 프로그램에 놓으면 복사해 간다
+            data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(1)));
+        }
         tile.GiveFeedback += follow;
-        try { DragDrop.DoDragDrop(tile, new DataObject(GroupDragFormat, g.Id), DragDropEffects.Move); }
+        tile.QueryContinueDrag += query;
+        try { DragDrop.DoDragDrop(tile, data, DragDropEffects.Move | DragDropEffects.Copy); }
         finally
         {
             tile.GiveFeedback -= follow;
+            tile.QueryContinueDrag -= query;
             ghost.IsOpen = false;
             EndGroupDrag();
         }
+        if (droppedOn != IntPtr.Zero) AskGroupOut(g, droppedOn, droppedClass, droppedAt.X, droppedAt.Y);
+    }
+
+    /// <summary>놓은 폴더를 찾아 이동·복사·취소를 묻는다.</summary>
+    void AskGroupOut(Group g, IntPtr window, string windowClass, int x, int y)
+    {
+        var target = Launcher.FolderAtPoint(window, windowClass, x, y);
+        if (target == null) { Dlg.Info("이 위치로는 내보낼 수 없습니다. 탐색기의 파일 목록이나 바탕화면에 놓으십시오."); return; }
+        if (!Directory.Exists(g.FolderPath)) { Dlg.Info("그룹 폴더를 찾을 수 없습니다.\n" + g.FolderPath); return; }
+
+        var choice = GroupOut.ChoiceFor(g.FolderPath, target, Launcher.IsProtectedFolder(g.FolderPath));
+        if (choice == GroupOutChoice.Refuse) { Dlg.Info("그룹 폴더를 자신의 안으로 내보낼 수 없습니다."); return; }
+
+        var note = choice == GroupOutChoice.MoveOrCopy
+            ? "\n\n• 이동: 폴더를 옮기고 그룹을 삭제합니다.\n• 복사: 사본을 만들고 그룹을 유지합니다."
+            : "\n\n이 위치에는 복사만 할 수 있습니다. 그룹은 유지됩니다.";
+        var options = choice == GroupOutChoice.MoveOrCopy ? new[] { "취소", "복사", "이동" } : new[] { "취소", "복사" };
+        var pick = Dlg.Choose("그룹 내보내기", $"'{g.Name}' 폴더를 다음 위치로 내보내시겠습니까?\n{target}{note}", options);
+        if (pick <= 0) return;
+        RunGroupOut(g, target, pick == 2 ? TransferMode.Move : TransferMode.Copy);
+    }
+
+    async void RunGroupOut(Group g, string target, TransferMode mode)
+    {
+        var from = g.FolderPath;
+        ShowToast("처리 중입니다...", null, null, sticky: true);
+        Ui.Busy++;
+        TransferResult r;
+        try { r = await Task.Run(() => FolderOps.Transfer(from, target, mode, null)); }
+        finally { Ui.Busy--; }
+        HideToast();
+        if (!r.Ok) { ReportFailures(new() { $"{g.Name}: {r.Error}" }); return; }
+
+        if (mode == TransferMode.Copy)
+        {
+            ShowToast($"{g.Name} 폴더를 복사했습니다.", null, null);
+            return;
+        }
+        // 다른 드라이브로 옮기다 원본을 다 지우지 못했으면 파일이 양쪽에 있으므로 그룹을 남겨 둔다
+        if (r.Error.Length > 0)
+        {
+            Dlg.Info($"{g.Name}: {r.Error}\n그룹은 유지했습니다.\n복사된 위치: {r.Dest}");
+            return;
+        }
+
+        int index = Cfg.Groups.IndexOf(g);
+        Cfg.Groups.Remove(g);
+        App.Save();
+        if (_closed) return;
+        ShowHome();
+        ShowToast($"{g.Name} 폴더를 이동했습니다.", "실행 취소", () => UndoGroupOut(g, index, r.Dest, from));
+    }
+
+    async void UndoGroupOut(Group g, int index, string moved, string from)
+    {
+        ShowToast("처리 중입니다...", null, null, sticky: true);
+        Ui.Busy++;
+        TransferResult back;
+        try { back = await Task.Run(() => FolderOps.TransferAs(moved, Path.GetDirectoryName(from), Path.GetFileName(from), TransferMode.Move)); }
+        finally { Ui.Busy--; }
+        HideToast();
+        if (!back.Ok) { Dlg.Info($"실행 취소할 수 없습니다. 폴더는 {moved}에 있습니다.\n{back.Error}"); return; }
+        GroupOut.Restore(Cfg, g, index, back.Dest);
+        App.Save();
+        if (!_closed) ShowHome();
+        if (back.Error.Length > 0) Dlg.Info($"{g.Name}: {back.Error}");
     }
 
     void BeginGroupDrag(FrameworkElement tile, FrameworkElement stack, FrameworkElement slot, Group g)

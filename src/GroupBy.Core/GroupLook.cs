@@ -23,6 +23,14 @@ public static class Covers
 {
     static readonly string[] ImageExtensions = { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".heic", ".heif", ".tif", ".tiff" };
 
+    /// <summary>어느 그룹도 쓰지 않는 사본을 지운다 (끌어낸 그룹의 사진은 실행 취소가 끝날 때까지 남겨 둔다).</summary>
+    public static void Cleanup(Config cfg, string coversDir)
+    {
+        if (!Directory.Exists(coversDir)) return;
+        var used = cfg.Groups.Select(g => g.CoverImage).Where(c => c != null).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var f in Directory.GetFiles(coversDir).Where(f => !used.Contains(f))) Remove(f, coversDir);
+    }
+
     public static bool IsImage(string path) => ImageExtensions.Contains(Path.GetExtension(path).ToLowerInvariant());
 
     /// <summary>사진을 covers 폴더로 복사하고 사본 경로를 돌려준다.</summary>
