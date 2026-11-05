@@ -93,7 +93,7 @@ partial class GroupPanel
     // ───────── 폴더 감시 ─────────
     void Watch(Group g)
     {
-        if (g.IsDrive) { PollDrive(g); return; }
+        if (g.IsDrive || ExternalDrives.IsOnExternal(g.FolderPath, App.Drives)) { PollDrive(g); return; }
         if (_watcher != null && _watcher.Path == g.FolderPath) return;
         StopWatching();
         try
@@ -166,6 +166,7 @@ partial class GroupPanel
         {
             var toTransfer = new List<string>();
             var failed = new List<string>();
+            bool mustAsk = false;
             foreach (var p in paths)
             {
                 if (Directory.Exists(p) && Launcher.IsProtectedFolder(p))
@@ -174,7 +175,13 @@ partial class GroupPanel
                     continue;
                 }
                 var action = FolderOps.Classify(p, g.FolderPath, Launcher.Desktops);
-                if (g.IsDrive || ExternalDrives.IsOnExternal(p, App.Drives)) action = ExternalDrives.ActionWhenExternal(action); // 기기를 빼면 바로 가기가 끊긴다
+                if (g.IsDrive || ExternalDrives.IsOnExternal(g.FolderPath, App.Drives) || ExternalDrives.IsOnExternal(p, App.Drives))
+                {
+                    // 기기를 빼면 바로 가기가 끊기므로 이동·복사를 묻는다. "묻지 않고 이동"은 일반 파일에 대한 선택이다
+                    var changed = ExternalDrives.ActionWhenExternal(action);
+                    mustAsk |= changed != action;
+                    action = changed;
+                }
                 switch (action)
                 {
                     case DropAction.Transfer: toTransfer.Add(p); break;
@@ -190,7 +197,7 @@ partial class GroupPanel
             }
             ReportFailures(failed);
             if (toTransfer.Count == 0) return;
-            if (g.MoveWithoutAsking) { RunTransfer(g, toTransfer, TransferMode.Move); return; }
+            if (g.MoveWithoutAsking && !mustAsk) { RunTransfer(g, toTransfer, TransferMode.Move); return; }
             _pending = toTransfer;
             ShowGroup(g);
             return;

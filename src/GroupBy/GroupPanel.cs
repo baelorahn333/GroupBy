@@ -20,6 +20,7 @@ partial class GroupPanel : ThemedWindow
     DateTime _droppedAt = DateTime.MinValue;
     DispatcherTimer _leftTimer;
     bool _busyWhileAway; // 패널이 앞에 없는 동안 묻는 창이나 파일 작업이 있었다
+    DateTime _buttonDownAt = DateTime.MinValue;
     static DateTime _lastClosedAt = DateTime.MinValue;
 
     readonly double _anchorX; // 패널 가운데로 삼을 X (DIP)
@@ -152,8 +153,8 @@ partial class GroupPanel : ThemedWindow
     }
 
     /// <summary>
-    /// 패널에서 포커스가 떠난 동안 지켜본다. 다른 프로그램으로 가면 닫고,
-    /// 파일 탐색기·바탕화면에 있거나 마우스 버튼을 누르고 있는 동안(파일을 끌어오는 중일 수 있음)은 열어 둔다.
+    /// 패널에서 포커스가 떠난 동안 지켜본다. 다른 프로그램이나 바탕화면으로 가면 닫고,
+    /// 파일 탐색기에 있거나 마우스 버튼을 누르고 있는 동안(파일을 끌어오는 중일 수 있음)은 열어 둔다.
     /// </summary>
     void CloseIfLeft()
     {
@@ -171,14 +172,15 @@ partial class GroupPanel : ThemedWindow
             return;
         }
         if (Ui.Busy != 0) { _busyWhileAway = true; return; }
-        if (Native.LeftButtonDown()) return;
+        if (Native.LeftButtonDown()) { _buttonDownAt = DateTime.Now; return; }
+        if ((DateTime.Now - _buttonDownAt).TotalMilliseconds < 150) return; // 버튼을 뗀 뒤 놓기 처리가 도착할 시간을 준다
         if ((DateTime.Now - _droppedAt).TotalMilliseconds < 500) return;
         var foreground = Native.ForegroundClass();
         if (_busyWhileAway)
         {
             _busyWhileAway = false;
             // 바탕화면에 끌어다 놓고 묻는 창을 닫으면 앞에 바탕화면이 남는다. 실행 취소 알림이 사라지지 않게 패널로 돌아온다
-            if (FocusRule.IsDesktop(foreground))
+            if (_toast != null && FocusRule.IsDesktop(foreground))
             {
                 Native.BringToFront(new System.Windows.Interop.WindowInteropHelper(this).Handle);
                 return;
@@ -672,7 +674,7 @@ partial class GroupPanel : ThemedWindow
         }, note: "원본 파일은 삭제되지 않습니다."));
         // 목록 그룹에서는 파일·폴더만 지울 수 있다 (프로그램 본체는 지우지 않는다)
         if (it.Kind is "file" or "folder" && Launcher.Exists(it))
-            menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: "원본을 휴지통으로 이동합니다."));
+            menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: ExternalDrives.IsOnExternal(it.Target, App.Drives) ? "복원하지 못할 수 있습니다." : "원본을 휴지통으로 이동합니다."));
         return menu;
     }
 

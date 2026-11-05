@@ -37,6 +37,7 @@ static class App
         if (File.Exists(P.FlagFile)) Log("이전 실행이 정상적으로 종료되지 않았습니다.");
         File.WriteAllText(P.FlagFile, DateTime.Now.ToString("s"));
 
+        bool settingsMissing = !File.Exists(P.ConfigFile);
         Cfg = Store.Load(P, out bool settingsBroken);
         if (!settingsBroken) Covers.Cleanup(Cfg, P.CoversDir);
         ApplySkin();
@@ -51,7 +52,12 @@ static class App
 
         _cts = new CancellationTokenSource();
         _ = Task.Run(() => PipeLoop(_cts.Token));
-        if (settingsBroken) Dlg.Info("설정 파일을 읽을 수 없어 직전 저장본 또는 기본 설정으로 시작합니다. 읽지 못한 설정은 config.json.broken 파일로 보관합니다.");
+        if (settingsBroken && settingsMissing)
+        {
+            Dlg.Info("설정 파일이 없어 직전 저장본으로 시작합니다. 처음부터 시작하려면 프로그램을 끄고 config.json과 config.json.bak 파일을 삭제하십시오.");
+            Save(); // 다음 실행에서 다시 묻지 않게 한다
+        }
+        else if (settingsBroken) Dlg.Info("설정 파일을 읽을 수 없어 직전 저장본 또는 기본 설정으로 시작합니다. 읽지 못한 설정은 config.json.broken 파일로 보관합니다.");
 
         if (!background)
         {

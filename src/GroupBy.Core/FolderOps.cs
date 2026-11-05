@@ -293,7 +293,7 @@ public static class FolderOps
         for (long position = 0; position < length;)
         {
             int n = RandomAccess.Read(device, aligned, position);
-            if (n == 0 || source.ReadAtLeast(expected, n, throwOnEndOfStream: false) != n) return false;
+            if (n == 0 || source.ReadAtLeast(expected.AsSpan(0, n), n, throwOnEndOfStream: false) != n) return false;
             if (!expected.AsSpan(0, n).SequenceEqual(aligned[..n])) return false;
             position += n;
         }
