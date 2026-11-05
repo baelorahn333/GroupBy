@@ -66,6 +66,7 @@ static class Ui
     public const string GlyphMaximize = "M4 4 H20 V20 H4 Z";
     public const string GlyphRestore = "M8 8 H20 V20 H8 Z M4 16 V4 H16";
     public const string GlyphBack = "M15 18 L9 12 L15 6";
+    public const string GlyphUsb = "M9 2 H15 V8 H9 Z M7 8 H17 V19 A3 3 0 0 1 14 22 H10 A3 3 0 0 1 7 19 Z M11 4.5 V5.5 M13 4.5 V5.5";
     public const string GlyphPlus = "M12 5 V19 M5 12 H19";
     public const string GlyphSearch = "M19 10 A9 9 0 1 0 1 10 A9 9 0 1 0 19 10 Z M16.4 16.4 L22 22";
     public const string GlyphFolder = "M3 6 A2 2 0 0 1 5 4 H9 L11 6 H19 A2 2 0 0 1 21 8 V18 A2 2 0 0 1 19 20 H5 A2 2 0 0 1 3 18 Z";

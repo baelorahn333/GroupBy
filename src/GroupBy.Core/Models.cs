@@ -31,6 +31,13 @@ public class Group
     /// <summary>그룹 칸에 대신 보여 줄 사진 (covers 폴더의 사본)</summary>
     public string? CoverImage { get; set; }
 
+    /// <summary>외장 저장소의 임시 칸이면 그 볼륨 번호 (저장하지 않는다)</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? DriveId { get; set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsDrive => DriveId != null;
+
     public bool IsFolder => Kind == "folder";
 }
 
@@ -48,6 +55,8 @@ public class Config
     /// <summary>그룹 폴더를 만드는 저장소. 비어 있으면 처음 그룹을 만들 때 묻는다.</summary>
     public string StoragePath { get; set; } = "";
     public List<Group> Groups { get; set; } = new();
+    /// <summary>"항상 그룹에 추가"를 켠 외장 저장소의 볼륨 번호</summary>
+    public List<string> PinnedDrives { get; set; } = new();
 
     /// <summary>이 그룹의 칸 안 아이콘 배열</summary>
     public GridSize PreviewOf(Group g) => g.PreviewGrid ?? PreviewGrid;

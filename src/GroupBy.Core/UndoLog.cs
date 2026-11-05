@@ -106,7 +106,9 @@ public class UndoLog
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);
-            File.WriteAllText(_file, JsonSerializer.Serialize(_entries, Opt));
+            var tmp = _file + ".tmp";
+            Store.WriteDurably(tmp, JsonSerializer.Serialize(_entries, Opt));
+            File.Move(tmp, _file, true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }

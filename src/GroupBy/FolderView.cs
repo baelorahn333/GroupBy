@@ -11,6 +11,7 @@ namespace GroupBy;
 partial class GroupPanel
 {
     FileSystemWatcher _watcher;
+    DispatcherTimer _drivePoll;
     DispatcherTimer _refreshTimer;
     List<string> _pending;  // 옮길지 복사할지 묻는 중인 파일들
     FrameworkElement _confirmCard;
@@ -19,7 +20,7 @@ partial class GroupPanel
 
     void ShowFolder(Group g)
     {
-        var header = Header(g.Name, ShowHome, "그룹 목록", () => Rename(g));
+        var header = Header(g.Name, ShowHome, "그룹 목록", g.IsDrive ? null : () => Rename(g));
         var openBtn = Ui.Button(Ui.Glyph(Ui.GlyphFolder, 16, 1.6), 36, 36, 10, () => OpenFolder(g), "폴더 열기");
         openBtn.Margin = new Thickness(0, -6, 0, -6);
         DockPanel.SetDock(openBtn, Dock.Right);
@@ -41,6 +42,12 @@ partial class GroupPanel
         if (!Directory.Exists(g.FolderPath))
         {
             StopWatching();
+            if (g.IsDrive)
+            {
+                ShowHome();
+                ShowToast("외장 저장소의 연결이 해제되었습니다.", null, null);
+                return;
+            }
             var msg = Ui.Label("폴더를 찾을 수 없습니다.", 13, Ui.SubText);
             msg.HorizontalAlignment = HorizontalAlignment.Center;
             msg.Margin = new Thickness(0, 12, 0, 12);
@@ -78,6 +85,7 @@ partial class GroupPanel
 
     static void OpenFolder(Group g)
     {
+        if (g.IsDrive) { OpenDriveInExplorer(g.FolderPath); return; }
         if (Directory.Exists(g.FolderPath))
             Process.Start(new ProcessStartInfo("explorer.exe", "\"" + g.FolderPath + "\"") { UseShellExecute = true });
     }
@@ -85,6 +93,7 @@ partial class GroupPanel
     // ───────── 폴더 감시 ─────────
     void Watch(Group g)
     {
+        if (g.IsDrive || ExternalDrives.IsOnExternal(g.FolderPath, App.Drives)) { PollDrive(g); return; }
         if (_watcher != null && _watcher.Path == g.FolderPath) return;
         StopWatching();
         try
@@ -106,8 +115,23 @@ partial class GroupPanel
         _watcher.Renamed += (s, e) => Changed(s, e);
     }
 
+    /// <summary>폴더 감시는 저장소를 열어 둔 채로 있어 안전 제거를 막으므로, 저장소는 잠깐씩 읽어서 바뀐 것을 찾는다.</summary>
+    void PollDrive(Group g)
+    {
+        StopWatching();
+        static string Contents(Group g) => string.Join("\n", FolderOps.List(g.FolderPath));
+        var seen = Contents(g);
+        _drivePoll = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (s, e) =>
+        {
+            if (_open != g || !IsVisible || Ui.Busy != 0) return;
+            if (Contents(g) != seen) ShowGroup(g); // 다시 그리면서 새 내용을 기억한다
+        }, Dispatcher);
+    }
+
     void StopWatching()
     {
+        _drivePoll?.Stop();
+        _drivePoll = null;
         _watcher?.Dispose();
         _watcher = null;
         _refreshTimer?.Stop();
@@ -142,6 +166,7 @@ partial class GroupPanel
         {
             var toTransfer = new List<string>();
             var failed = new List<string>();
+            bool mustAsk = false;
             foreach (var p in paths)
             {
                 if (Directory.Exists(p) && Launcher.IsProtectedFolder(p))
@@ -149,7 +174,15 @@ partial class GroupPanel
                     failed.Add($"{Path.GetFileName(p.TrimEnd('\\'))}: 보호된 폴더이므로 추가할 수 없습니다.");
                     continue;
                 }
-                switch (FolderOps.Classify(p, g.FolderPath, Launcher.Desktops))
+                var action = FolderOps.Classify(p, g.FolderPath, Launcher.Desktops);
+                if (g.IsDrive || ExternalDrives.IsOnExternal(g.FolderPath, App.Drives) || ExternalDrives.IsOnExternal(p, App.Drives))
+                {
+                    // 기기를 빼면 바로 가기가 끊기므로 이동·복사를 묻는다. "묻지 않고 이동"은 일반 파일에 대한 선택이다
+                    var changed = ExternalDrives.ActionWhenExternal(action);
+                    mustAsk |= changed != action;
+                    action = changed;
+                }
+                switch (action)
                 {
                     case DropAction.Transfer: toTransfer.Add(p); break;
                     case DropAction.CopyAsIs:
@@ -164,7 +197,7 @@ partial class GroupPanel
             }
             ReportFailures(failed);
             if (toTransfer.Count == 0) return;
-            if (g.MoveWithoutAsking) { RunTransfer(g, toTransfer, TransferMode.Move); return; }
+            if (g.MoveWithoutAsking && !mustAsk) { RunTransfer(g, toTransfer, TransferMode.Move); return; }
             _pending = toTransfer;
             ShowGroup(g);
             return;
@@ -225,7 +258,7 @@ partial class GroupPanel
             buttons.Children.Add(b);
         }
         sp.Children.Add(buttons);
-        sp.Children.Add(always);
+        if (!g.IsDrive) sp.Children.Add(always); // 저장소는 매번 묻는다
 
         var card = new Border
         {

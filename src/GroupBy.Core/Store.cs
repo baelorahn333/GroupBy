@@ -18,35 +18,89 @@ public static class Store
     public static Config Load(Paths p, out bool broken)
     {
         broken = false;
-        if (!File.Exists(p.ConfigFile)) return new Config();
-        try
+        if (!File.Exists(p.ConfigFile))
         {
-            var c = JsonSerializer.Deserialize<Config>(File.ReadAllText(p.ConfigFile), Opt);
-            return Normalize(c ?? new Config());
+            if (ReadBackup(p) is not { } kept) return new Config(); // 처음 실행
+            broken = true; // 설정이 사라졌다. 알리고 커버 정리를 건너뛴다
+            return kept;
         }
-        catch (Exception e) when (e is JsonException or NotSupportedException or IOException or UnauthorizedAccessException)
+        if (ReadWithRetry(p.ConfigFile) is { } text && Parse(text) is { } c) return Normalize(c);
+
+        broken = true;
+        if (!Backup(p)) lock (BackupLater) BackupLater.Add(p.ConfigFile); // 잠겨 있어 복사하지 못했으면 덮어쓰기 전에 남긴다
+        return ReadBackup(p) ?? new Config();
+    }
+
+    /// <summary>백신이나 백업 프로그램이 잠깐 잠근 파일은 조금 뒤에 다시 읽는다. 끝내 못 읽으면 null.</summary>
+    static string? ReadWithRetry(string file)
+    {
+        for (int i = 0; ; i++)
         {
-            broken = true;
-            Backup(p);
-            return new Config();
+            try { return File.ReadAllText(file); }
+            catch (IOException) when (i < 4) { Thread.Sleep(100); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
         }
     }
 
-    /// <summary>깨진 설정을 남겨 둔다. 이전 백업은 덮어쓰지 않는다.</summary>
-    static void Backup(Paths p)
+    static Config? Parse(string text)
+    {
+        try { return JsonSerializer.Deserialize<Config>(text, Opt); }
+        catch (Exception e) when (e is JsonException or NotSupportedException) { return null; }
+    }
+
+    /// <summary>직전 저장본. 없거나 깨졌으면 null.</summary>
+    static Config? ReadBackup(Paths p)
+    {
+        var file = p.ConfigFile + ".bak";
+        if (!File.Exists(file) || ReadWithRetry(file) is not { } text || Parse(text) is not { } c) return null;
+        return Normalize(c);
+    }
+
+    /// <summary>깨진 설정을 남겨 둔다. 이전 백업은 덮어쓰지 않는다. 남겼으면 true.</summary>
+    static bool Backup(Paths p)
     {
         var target = p.ConfigFile + ".broken";
         if (File.Exists(target)) target += "-" + DateTime.Now.ToString("yyyyMMddHHmmssfff");
-        try { File.Copy(p.ConfigFile, target, false); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        try { File.Copy(p.ConfigFile, target, false); return true; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
+    static readonly HashSet<string> BackupLater = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>임시 파일을 디스크까지 쓴 뒤 바꿔치운다. 정상이던 설정은 .bak으로 하나 남긴다.</summary>
     public static void Save(Config c, Paths p)
     {
         Directory.CreateDirectory(p.Root);
+        lock (BackupLater)
+        {
+            if (BackupLater.Contains(p.ConfigFile))
+            {
+                if (File.Exists(p.ConfigFile) && !Backup(p)) throw new IOException("설정 파일을 보관할 수 없어 저장하지 않았습니다.");
+                BackupLater.Remove(p.ConfigFile);
+            }
+        }
         var tmp = p.ConfigFile + ".tmp";
-        File.WriteAllText(tmp, JsonSerializer.Serialize(c, Opt));
+        WriteDurably(tmp, JsonSerializer.Serialize(c, Opt));
+        KeepPrevious(p);
         File.Move(tmp, p.ConfigFile, true);
+    }
+
+    static void KeepPrevious(Paths p)
+    {
+        try
+        {
+            if (File.Exists(p.ConfigFile) && Parse(File.ReadAllText(p.ConfigFile)) != null) File.Copy(p.ConfigFile, p.ConfigFile + ".bak", true);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // 저장 자체는 막지 않는다
+    }
+
+    /// <summary>전원이 꺼져도 내용이 비지 않게 디스크까지 쓴다.</summary>
+    internal static void WriteDurably(string file, string text)
+    {
+        using var s = new FileStream(file, FileMode.Create, FileAccess.Write, FileShare.None);
+        var bytes = new System.Text.UTF8Encoding(false).GetBytes(text);
+        s.Write(bytes);
+        s.Flush(true);
     }
 
     static void NormalizeItem(Item i)
@@ -62,6 +116,7 @@ public static class Store
     {
         var defaults = new Config();
         c.StoragePath ??= "";
+        c.PinnedDrives = (c.PinnedDrives ?? new()).Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
         c.Groups = (c.Groups ?? new()).Where(g => g != null).ToList();
         foreach (var g in c.Groups)
         {

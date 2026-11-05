@@ -14,11 +14,13 @@ partial class GroupPanel : ThemedWindow
 {
     const string DragFormat = "groupby-item";
     const string GroupDragFormat = "GroupBy.GroupOrder";
-    const double NarrowestWidth = 240, EmptyWidth = 280; // 제목 줄이 들어갈 폭, 그룹이 없을 때 안내가 들어갈 폭
+    const double NarrowestWidth = 250, EmptyWidth = 280; // 제목 줄이 들어갈 폭, 그룹이 없을 때 안내가 들어갈 폭
 
     static GroupPanel _current;
     DateTime _droppedAt = DateTime.MinValue;
     DispatcherTimer _leftTimer;
+    bool _busyWhileAway; // 패널이 앞에 없는 동안 묻는 창이나 파일 작업이 있었다
+    DateTime _buttonDownAt = DateTime.MinValue;
     static DateTime _lastClosedAt = DateTime.MinValue;
 
     readonly double _anchorX; // 패널 가운데로 삼을 X (DIP)
@@ -101,6 +103,7 @@ partial class GroupPanel : ThemedWindow
             _lastClosedAt = DateTime.Now;
             StopWatching();
             StopSearch();
+            App.DrivesChanged -= OnDrivesChanged;
             _toastTimer?.Stop();
             _leftTimer?.Stop();
             if (_current == this) _current = null;
@@ -117,7 +120,9 @@ partial class GroupPanel : ThemedWindow
             PopupMenu.ShowAt(MouseDip(), menu);
         };
 
+        App.DrivesChanged += OnDrivesChanged;
         ShowHome();
+        App.RefreshDrives();
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ConvertListGroupsIfAny));
     }
 
@@ -148,8 +153,8 @@ partial class GroupPanel : ThemedWindow
     }
 
     /// <summary>
-    /// 패널에서 포커스가 떠난 동안 지켜본다. 다른 프로그램으로 가면 닫고,
-    /// 파일 탐색기·바탕화면에 있거나 마우스 버튼을 누르고 있는 동안(파일을 끌어오는 중일 수 있음)은 열어 둔다.
+    /// 패널에서 포커스가 떠난 동안 지켜본다. 다른 프로그램이나 바탕화면으로 가면 닫고,
+    /// 파일 탐색기에 있거나 마우스 버튼을 누르고 있는 동안(파일을 끌어오는 중일 수 있음)은 열어 둔다.
     /// </summary>
     void CloseIfLeft()
     {
@@ -160,10 +165,28 @@ partial class GroupPanel : ThemedWindow
 
     void CheckLeft()
     {
-        if (!IsVisible || IsActive) { _leftTimer.Stop(); return; }
-        if (Ui.Busy != 0 || Native.LeftButtonDown()) return;
+        if (!IsVisible || IsActive)
+        {
+            _busyWhileAway = false;
+            _leftTimer.Stop();
+            return;
+        }
+        if (Ui.Busy != 0) { _busyWhileAway = true; return; }
+        if (Native.LeftButtonDown()) { _buttonDownAt = DateTime.Now; return; }
+        if ((DateTime.Now - _buttonDownAt).TotalMilliseconds < 150) return; // 버튼을 뗀 뒤 놓기 처리가 도착할 시간을 준다
         if ((DateTime.Now - _droppedAt).TotalMilliseconds < 500) return;
-        if (FocusRule.StaysOpenOver(Native.ForegroundClass())) return;
+        var foreground = Native.ForegroundClass();
+        if (_busyWhileAway)
+        {
+            _busyWhileAway = false;
+            // 바탕화면에 끌어다 놓고 묻는 창을 닫으면 앞에 바탕화면이 남는다. 실행 취소 알림이 사라지지 않게 패널로 돌아온다
+            if (_toast != null && FocusRule.IsDesktop(foreground))
+            {
+                Native.BringToFront(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                return;
+            }
+        }
+        if (FocusRule.StaysOpenOver(foreground)) return;
         _leftTimer.Stop();
         Close();
     }
@@ -209,10 +232,18 @@ partial class GroupPanel : ThemedWindow
         plus.Margin = new Thickness(0, -6, 0, -6);
         DockPanel.SetDock(plus, Dock.Right);
         header.Children.Add(plus);
+        if (App.Drives.Count > 0)
+        {
+            var usb = DriveButton();
+            DockPanel.SetDock(usb, Dock.Right);
+            header.Children.Add(usb);
+        }
         header.Children.Add(Ui.Label("GroupBy", 16, Ui.Text, FontWeights.Medium));
         _top.Children.Add(header);
 
-        if (Cfg.Groups.Count == 0)
+        var driveTiles = ExternalDrives.GroupsFor(Cfg, App.Drives);
+        int tileCount = Cfg.Groups.Count + driveTiles.Count;
+        if (tileCount == 0)
         {
             var none = Ui.Label("그룹이 없습니다. 새 그룹을 만들거나 폴더를 여기로 끌어다 놓으십시오.", 12, Ui.SubText);
             none.TextWrapping = TextWrapping.Wrap;
@@ -223,12 +254,12 @@ partial class GroupPanel : ThemedWindow
             return;
         }
         var area = SystemParameters.WorkArea.Width;
-        int cols = Cfg.GroupGrid.ColumnsFor(Cfg.Groups.Count, PanelLayout.MaxGroupColumns(area));
+        int cols = Cfg.GroupGrid.ColumnsFor(tileCount, PanelLayout.MaxGroupColumns(area));
         SetWidth(Math.Max(NarrowestWidth, PanelLayout.GroupWidth(cols)));
         _scroll.MaxHeight = PanelLayout.GroupViewport(Cfg.GroupGrid.Rows, _scroll.MaxHeight);
         _rowStep = L.TileHeight + L.Gap;
         var grid = new WrapPanel { Width = cols * (L.BoxSize + L.Gap), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
-        foreach (var g in Cfg.Groups) grid.Children.Add(GroupTile(g));
+        foreach (var g in Cfg.Groups.Concat(driveTiles)) grid.Children.Add(GroupTile(g));
         _groupGrid = grid;
 
         _root.Children.Add(grid);
@@ -276,7 +307,13 @@ partial class GroupPanel : ThemedWindow
         var tile = Ui.Button(body, L.BoxSize, L.TileHeight, 0, null, g.IsFolder ? g.FolderPath : null);
         Ui.OnDoubleClick(tile, () => ShowGroup(g));
         tile.Margin = new Thickness(0, 0, L.Gap, L.Gap);
-        tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), GroupMenu(g)); };
+        tile.MouseRightButtonUp += (s, e) =>
+        {
+            e.Handled = true;
+            if (!g.IsDrive) { PopupMenu.ShowAt(MouseDip(), GroupMenu(g)); return; }
+            if (App.Drives.FirstOrDefault(d => d.Id == g.DriveId) is { } drive) PopupMenu.ShowAt(MouseDip(), DriveMenu(drive));
+            else ShowHome(); // 이미 연결이 해제된 칸
+        };
 
         // 칸을 끌면 다른 칸들이 비켜나 빈자리가 생기고, 놓으면 그 자리로 들어간다
         Point? down = null;
@@ -284,7 +321,7 @@ partial class GroupPanel : ThemedWindow
         tile.PreviewMouseLeftButtonUp += (s, e) => down = null;
         tile.PreviewMouseMove += (s, e) =>
         {
-            if (down is not { } d || e.LeftButton != MouseButtonState.Pressed) return;
+            if (g.IsDrive || down is not { } d || e.LeftButton != MouseButtonState.Pressed) return; // 저장소 칸은 순서를 바꾸거나 끌어내지 않는다
             var p = e.GetPosition(tile);
             if (Math.Abs(p.X - d.X) < 6 && Math.Abs(p.Y - d.Y) < 6) return;
             down = null;
@@ -462,7 +499,7 @@ partial class GroupPanel : ThemedWindow
         {
             if (e.EscapePressed || (e.KeyStates & DragDropKeyStates.LeftMouseButton) != 0) return;
             var (window, cls) = Native.WindowAtCursor();
-            if (path == null || !FocusRule.StaysOpenOver(cls)) return;
+            if (path == null || !FocusRule.AsksOnDropOver(cls)) return;
             droppedOn = window;
             droppedClass = cls;
             droppedAt = Native.CursorPos();
@@ -602,7 +639,8 @@ partial class GroupPanel : ThemedWindow
             if (it.Kind == "url") menu.Add(Mi.Of("작업 표시줄에 고정...", () => MakePinLink(it), note: "고정용 바로 가기를 만듭니다."));
             menu.Add(Mi.Of("폴더 추가", () => AddFolder(g))); // 아이콘으로 꽉 찬 그룹에서도 쓸 수 있게
             menu.Add(Mi.Line());
-            menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: "휴지통으로 이동합니다."));
+            bool external = ExternalDrives.IsOnExternal(it.SourceFile ?? it.Target, App.Drives);
+            menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: external ? "복원하지 못할 수 있습니다." : "휴지통으로 이동합니다."));
             return menu;
         }
 
@@ -636,7 +674,7 @@ partial class GroupPanel : ThemedWindow
         }, note: "원본 파일은 삭제되지 않습니다."));
         // 목록 그룹에서는 파일·폴더만 지울 수 있다 (프로그램 본체는 지우지 않는다)
         if (it.Kind is "file" or "folder" && Launcher.Exists(it))
-            menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: "원본을 휴지통으로 이동합니다."));
+            menu.Add(Mi.Of("파일 삭제", () => DeleteFile(g, it), note: ExternalDrives.IsOnExternal(it.Target, App.Drives) ? "복원하지 못할 수 있습니다." : "원본을 휴지통으로 이동합니다."));
         return menu;
     }
 
@@ -651,7 +689,10 @@ partial class GroupPanel : ThemedWindow
             return;
         }
         var what = isDir ? "폴더와 그 안의 파일을 모두" : "파일을";
-        if (!Dlg.Confirm("파일 삭제", $"'{it.Name}' {what} 휴지통으로 이동하시겠습니까?\n\n실제 파일이 삭제됩니다. 휴지통에서 복원할 수 있습니다.", "삭제")) return;
+        var question = ExternalDrives.IsOnExternal(target, App.Drives)
+            ? $"'{it.Name}' {what} 삭제하시겠습니까?\n\n외장 저장소의 파일은 휴지통에 들어가지 않아 복원하지 못할 수 있습니다."
+            : $"'{it.Name}' {what} 휴지통으로 이동하시겠습니까?\n\n실제 파일이 삭제됩니다. 휴지통에서 복원할 수 있습니다.";
+        if (!Dlg.Confirm("파일 삭제", question, "삭제")) return;
 
         var error = Launcher.Recycle(target);
         if (error != null) { Dlg.Info($"삭제할 수 없습니다. 파일은 변경되지 않았습니다.\n{error}"); return; }
@@ -866,9 +907,11 @@ partial class GroupPanel : ThemedWindow
     {
         if (IsMoving(g)) return;
         var count = FolderOps.List(g.FolderPath).Count;
+        bool external = ExternalDrives.IsOnExternal(g.FolderPath, App.Drives);
         var warning = $"⚠ 경고: 이 그룹은 실제 폴더에 연결되어 있습니다.\n{g.FolderPath}\n항목 {count}개\n\n"
                     + "• 그룹 삭제: 그룹만 삭제되며 폴더와 파일은 유지됩니다.\n"
-                    + "• 폴더 삭제: 폴더와 포함된 파일을 모두 휴지통으로 이동합니다.";
+                    + (external ? "• 폴더 삭제: 폴더와 포함된 파일을 모두 삭제합니다. 외장 저장소이므로 복원하지 못할 수 있습니다."
+                                : "• 폴더 삭제: 폴더와 포함된 파일을 모두 휴지통으로 이동합니다.");
         bool canDelete = Directory.Exists(g.FolderPath) && !Launcher.IsProtectedFolder(g.FolderPath);
         if (!canDelete && Directory.Exists(g.FolderPath))
             warning += "\n\n이 폴더는 보호된 폴더이므로 삭제할 수 없습니다.";
@@ -879,7 +922,7 @@ partial class GroupPanel : ThemedWindow
 
         if (canDelete && pick == 1)
         {
-            if (!Dlg.Confirm("삭제 확인", $"'{g.Name}' 폴더의 항목 {count}개를 모두 휴지통으로 이동합니다. 계속하시겠습니까?", "폴더 삭제")) return;
+            if (!Dlg.Confirm("삭제 확인", external ? $"'{g.Name}' 폴더의 항목 {count}개를 모두 삭제합니다. 복원하지 못할 수 있습니다. 계속하시겠습니까?" : $"'{g.Name}' 폴더의 항목 {count}개를 모두 휴지통으로 이동합니다. 계속하시겠습니까?", "폴더 삭제")) return;
             var error = Launcher.Recycle(g.FolderPath);
             if (error != null) { Dlg.Info($"삭제할 수 없습니다. 그룹과 파일은 변경되지 않았습니다.\n{error}"); return; }
         }
