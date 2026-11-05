@@ -100,6 +100,7 @@ partial class GroupPanel : ThemedWindow
             _closed = true;
             _lastClosedAt = DateTime.Now;
             StopWatching();
+            StopSearch();
             _toastTimer?.Stop();
             _leftTimer?.Stop();
             if (_current == this) _current = null;
@@ -200,7 +201,11 @@ partial class GroupPanel : ThemedWindow
         gear.Margin = new Thickness(0, -6, -9, -6); // 아이콘이 오른쪽 상자 끝과 나란하게
         DockPanel.SetDock(gear, Dock.Right);
         header.Children.Add(gear);
-        var plus = Ui.Button(Ui.Glyph(Ui.GlyphPlus, 18, 1.4), 36, 36, 10, StartNewGroup, "새 그룹");
+        var search = Ui.Button(Ui.Glyph(Ui.GlyphSearch, 18, 1.4), 36, 36, 10, ShowSearch, "파일 검색");
+        search.Margin = new Thickness(0, -6, 0, -6);
+        DockPanel.SetDock(search, Dock.Right);
+        header.Children.Add(search);
+        var plus =Ui.Button(Ui.Glyph(Ui.GlyphPlus, 18, 1.4), 36, 36, 10, StartNewGroup, "새 그룹");
         plus.Margin = new Thickness(0, -6, 0, -6);
         DockPanel.SetDock(plus, Dock.Right);
         header.Children.Add(plus);
@@ -950,6 +955,7 @@ partial class GroupPanel : ThemedWindow
     {
         _atHome = atHome;
         _open = open;
+        StopSearch();
         if (open is not { IsFolder: true }) StopWatching();
         _root.Children.Clear();
         _top.Children.Clear();
