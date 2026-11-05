@@ -11,6 +11,7 @@ namespace GroupBy;
 partial class GroupPanel
 {
     FileSystemWatcher _watcher;
+    DispatcherTimer _drivePoll;
     DispatcherTimer _refreshTimer;
     List<string> _pending;  // 옮길지 복사할지 묻는 중인 파일들
     FrameworkElement _confirmCard;
@@ -47,7 +48,7 @@ partial class GroupPanel
                 ShowToast("외장 저장소의 연결이 해제되었습니다.", null, null);
                 return;
             }
-            var msg =Ui.Label("폴더를 찾을 수 없습니다.", 13, Ui.SubText);
+            var msg = Ui.Label("폴더를 찾을 수 없습니다.", 13, Ui.SubText);
             msg.HorizontalAlignment = HorizontalAlignment.Center;
             msg.Margin = new Thickness(0, 12, 0, 12);
             _root.Children.Add(msg);
@@ -92,6 +93,7 @@ partial class GroupPanel
     // ───────── 폴더 감시 ─────────
     void Watch(Group g)
     {
+        if (g.IsDrive) { PollDrive(g); return; }
         if (_watcher != null && _watcher.Path == g.FolderPath) return;
         StopWatching();
         try
@@ -113,8 +115,23 @@ partial class GroupPanel
         _watcher.Renamed += (s, e) => Changed(s, e);
     }
 
+    /// <summary>폴더 감시는 저장소를 열어 둔 채로 있어 안전 제거를 막으므로, 저장소는 잠깐씩 읽어서 바뀐 것을 찾는다.</summary>
+    void PollDrive(Group g)
+    {
+        StopWatching();
+        static string Contents(Group g) => string.Join("\n", FolderOps.List(g.FolderPath));
+        var seen = Contents(g);
+        _drivePoll = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (s, e) =>
+        {
+            if (_open != g || !IsVisible || Ui.Busy != 0) return;
+            if (Contents(g) != seen) ShowGroup(g); // 다시 그리면서 새 내용을 기억한다
+        }, Dispatcher);
+    }
+
     void StopWatching()
     {
+        _drivePoll?.Stop();
+        _drivePoll = null;
         _watcher?.Dispose();
         _watcher = null;
         _refreshTimer?.Stop();
@@ -156,7 +173,9 @@ partial class GroupPanel
                     failed.Add($"{Path.GetFileName(p.TrimEnd('\\'))}: 보호된 폴더이므로 추가할 수 없습니다.");
                     continue;
                 }
-                switch (FolderOps.Classify(p, g.FolderPath, Launcher.Desktops))
+                var action = FolderOps.Classify(p, g.FolderPath, Launcher.Desktops);
+                if (g.IsDrive || ExternalDrives.IsOnExternal(p, App.Drives)) action = ExternalDrives.ActionWhenExternal(action); // 기기를 빼면 바로 가기가 끊긴다
+                switch (action)
                 {
                     case DropAction.Transfer: toTransfer.Add(p); break;
                     case DropAction.CopyAsIs:

@@ -18,7 +18,7 @@ public static class FolderOps
     public const string ErrInUseOrDenied = "폴더 안의 파일이 사용 중이거나 권한이 없습니다.";
     public const string ErrHasLink = "폴더 또는 그 안에 다른 위치로 이어지는 연결(정션, 심볼릭 링크)이 있어 복사하거나 다른 드라이브로 이동할 수 없습니다.";
     public const string ErrCopyMismatch = "복사본이 원본과 달라 이동을 취소했습니다. 저장 장치를 확인하십시오.";
-    public const string WarnSourceChanged ="복사하는 동안 변경된 파일이 있어 원본을 남겼습니다. 대상의 사본은 변경 전 내용입니다. 원본을 삭제하기 전에 확인하십시오.";
+    public const string WarnSourceChanged = "복사하는 동안 변경된 파일이 있어 원본을 남겼습니다. 대상의 사본은 변경 전 내용입니다. 원본을 삭제하기 전에 확인하십시오.";
     public const string WarnSourceLeft = "복사는 완료되었으나 일부 원본을 삭제할 수 없습니다. 원본 폴더를 확인하십시오.";
 
     /// <summary>테스트에서 다른 드라이브 이동 실패를 흉내 내려고 바꿀 수 있다.</summary>
@@ -56,7 +56,7 @@ public static class FolderOps
         var src = Path.GetFullPath(path).TrimEnd('\\');
         var dst = Path.GetFullPath(folder).TrimEnd('\\');
         if (src.Equals(dst, StringComparison.OrdinalIgnoreCase)) return DropAction.Skip;
-        if (string.Equals(Path.GetDirectoryName(src), dst, StringComparison.OrdinalIgnoreCase)) return DropAction.Skip;
+        if (string.Equals(Path.GetDirectoryName(src)?.TrimEnd('\\'), dst, StringComparison.OrdinalIgnoreCase)) return DropAction.Skip; // D:\ 바로 아래도 맞춘다
         if (Directory.Exists(path)) return DropAction.Transfer;
         return Path.GetExtension(path).ToLowerInvariant() switch
         {
@@ -201,16 +201,11 @@ public static class FolderOps
     /// <summary>다른 드라이브로: 복사하고 확인한 뒤에만 원본을 지운다.</summary>
     static string MoveFileAcrossVolumes(string source, string dest)
     {
-        CopiedFile before;
-        try { before = CopyVerified(source, dest); }
-        catch
-        {
-            TryDeleteCopy(dest);
-            throw;
-        }
+        var before = CopyVerified(source, dest);
         try
         {
             BeforeSourceDelete(source);
+            if (!File.Exists(source)) return ""; // 그 사이에 사라졌다
             if (Snapshot(source) != before) return ChangedWarning(new[] { source });
             if ((File.GetAttributes(source) & FileAttributes.ReadOnly) != 0) File.SetAttributes(source, FileAttributes.Normal);
             File.Delete(source);
@@ -234,10 +229,18 @@ public static class FolderOps
     static CopiedFile CopyVerified(string source, string dest)
     {
         var before = Snapshot(source);
-        File.Copy(source, dest);
-        AfterFileCopy(dest);
-        FlushToDevice(dest);
-        if (!SameContent(source, dest) && Snapshot(source) == before) throw new CopyMismatchException();
+        File.Copy(source, dest); // 실패하면 만들어진 것이 없으므로 그 전에 있던 파일을 지우지 않는다
+        try
+        {
+            AfterFileCopy(dest);
+            FlushToDevice(dest);
+            if (!SameContent(source, dest) && Snapshot(source) == before) throw new CopyMismatchException();
+        }
+        catch
+        {
+            TryDeleteCopy(dest);
+            throw;
+        }
         return before;
     }
 
@@ -248,7 +251,7 @@ public static class FolderOps
         if (readOnly) File.SetAttributes(file, attributes & ~FileAttributes.ReadOnly);
         try
         {
-            using var s = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.Read);
+            using var s = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
             s.Flush(true);
         }
         finally
@@ -257,20 +260,56 @@ public static class FolderOps
         }
     }
 
-    static bool SameContent(string a, string b)
+    /// <summary>원본과 복사본을 비교한다. 복사본은 Windows 캐시를 거치지 않고 저장 장치에서 다시 읽는다.</summary>
+    static bool SameContent(string source, string copy)
     {
         const FileShare Share = FileShare.ReadWrite | FileShare.Delete;
-        using var x = new FileStream(a, FileMode.Open, FileAccess.Read, Share, 1, FileOptions.SequentialScan);
-        using var y = new FileStream(b, FileMode.Open, FileAccess.Read, Share, 1, FileOptions.SequentialScan);
-        if (x.Length != y.Length) return false;
-        var bx = new byte[1 << 20];
-        var by = new byte[1 << 20];
+        const FileOptions NoBuffering = (FileOptions)0x20000000;
+        using var x = new FileStream(source, FileMode.Open, FileAccess.Read, Share, 1, FileOptions.SequentialScan);
+        long length = x.Length;
+        if (length != new FileInfo(copy).Length) return false;
+        if (length == 0) return true;
+        try
+        {
+            using var device = File.OpenHandle(copy, FileMode.Open, FileAccess.Read, Share, NoBuffering);
+            return SameAsDevice(x, device, length);
+        }
+        catch (IOException e) when ((e.HResult & 0xFFFF) is 1 or 87) // 캐시 없이 읽기를 지원하지 않는 장치
+        {
+            x.Position = 0;
+            using var y = new FileStream(copy, FileMode.Open, FileAccess.Read, Share, 1, FileOptions.SequentialScan);
+            return SameAsStream(x, y, length);
+        }
+    }
+
+    static bool SameAsDevice(FileStream source, Microsoft.Win32.SafeHandles.SafeFileHandle device, long length)
+    {
+        const int Sector = 4096; // 캐시 없이 읽을 때 버퍼는 섹터 경계에 맞아야 한다
+        int size = (int)Math.Min(1 << 20, (length + Sector - 1) / Sector * Sector);
+        var raw = GC.AllocateUninitializedArray<byte>(size + Sector, pinned: true);
+        long address = System.Runtime.InteropServices.Marshal.UnsafeAddrOfPinnedArrayElement(raw, 0).ToInt64();
+        var aligned = raw.AsSpan((int)((Sector - address % Sector) % Sector), size);
+        var expected = new byte[size];
+        for (long position = 0; position < length;)
+        {
+            int n = RandomAccess.Read(device, aligned, position);
+            if (n == 0 || source.ReadAtLeast(expected, n, throwOnEndOfStream: false) != n) return false;
+            if (!expected.AsSpan(0, n).SequenceEqual(aligned[..n])) return false;
+            position += n;
+        }
+        return true;
+    }
+
+    static bool SameAsStream(FileStream a, FileStream b, long length)
+    {
+        var ba = new byte[(int)Math.Min(1 << 20, length)];
+        var bb = new byte[ba.Length];
         while (true)
         {
-            int n = x.ReadAtLeast(bx, bx.Length, throwOnEndOfStream: false);
+            int n = a.ReadAtLeast(ba, ba.Length, throwOnEndOfStream: false);
             if (n == 0) return true;
-            if (y.ReadAtLeast(by, n, throwOnEndOfStream: false) != n) return false;
-            if (!bx.AsSpan(0, n).SequenceEqual(by.AsSpan(0, n))) return false;
+            if (b.ReadAtLeast(bb, n, throwOnEndOfStream: false) != n) return false;
+            if (!ba.AsSpan(0, n).SequenceEqual(bb.AsSpan(0, n))) return false;
         }
     }
 

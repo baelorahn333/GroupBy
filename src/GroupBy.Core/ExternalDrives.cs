@@ -16,6 +16,14 @@ public static class ExternalDrives
         _ => false,
     };
 
+    /// <summary>외장 저장소에 있는 경로인가. 이런 곳의 파일은 휴지통에 들어가지 않을 수 있다.</summary>
+    public static bool IsOnExternal(string path, IEnumerable<ExternalDrive> connected) =>
+        connected.Any(d => Storage.IsSameOrInside(path, d.Root));
+
+    /// <summary>외장 저장소를 오가는 프로그램·바로 가기는 바로 가기만 만들지 않는다. 기기를 빼면 링크가 끊긴다.</summary>
+    public static DropAction ActionWhenExternal(DropAction action) =>
+        action is DropAction.Shortcut or DropAction.CopyAsIs ? DropAction.Transfer : action;
+
     public static string Title(ExternalDrive d)
     {
         var letter = d.Root.TrimEnd('\\');

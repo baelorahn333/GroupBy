@@ -95,8 +95,9 @@ static class App
         {
             try
             {
-                if (string.Equals(d.Name, system, StringComparison.OrdinalIgnoreCase) || !d.IsReady) continue;
-                if (ExternalDrives.IsExternal(d.DriveType, Native.BusTypeOf(d.Name)))
+                if (string.Equals(d.Name, system, StringComparison.OrdinalIgnoreCase)) continue;
+                if (d.DriveType is not (DriveType.Removable or DriveType.Fixed)) continue; // 끊긴 네트워크 드라이브에서 기다리지 않는다
+                if (ExternalDrives.IsExternal(d.DriveType, Native.BusTypeOf(d.Name)) && d.IsReady)
                     found.Add(new ExternalDrive(Native.VolumeId(d.Name) ?? d.Name, d.Name, d.VolumeLabel));
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("드라이브 확인 실패: " + e.Message); }

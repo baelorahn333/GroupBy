@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
@@ -47,7 +48,8 @@ partial class GroupPanel
     static void OpenDriveInExplorer(string root)
     {
         if (!Directory.Exists(root)) { Dlg.Info("저장소를 찾을 수 없습니다. 연결이 해제되었습니다."); return; }
-        Process.Start(new ProcessStartInfo(root) { UseShellExecute = true });
+        try { Process.Start(new ProcessStartInfo(root) { UseShellExecute = true }); }
+        catch (Win32Exception e) { Dlg.Info("저장소를 열 수 없습니다.\n" + e.Message); }
     }
 
     /// <summary>저장소가 연결되거나 해제되었을 때. 파일 작업 중이거나 끄는 중이면 다음에 화면을 그릴 때 반영된다.</summary>

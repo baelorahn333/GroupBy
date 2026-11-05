@@ -18,7 +18,12 @@ public static class Store
     public static Config Load(Paths p, out bool broken)
     {
         broken = false;
-        if (!File.Exists(p.ConfigFile)) return new Config();
+        if (!File.Exists(p.ConfigFile))
+        {
+            if (ReadBackup(p) is not { } kept) return new Config(); // 처음 실행
+            broken = true; // 설정이 사라졌다. 알리고 커버 정리를 건너뛴다
+            return kept;
+        }
         if (ReadWithRetry(p.ConfigFile) is { } text && Parse(text) is { } c) return Normalize(c);
 
         broken = true;

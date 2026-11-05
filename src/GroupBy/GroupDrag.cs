@@ -33,7 +33,7 @@ partial class GroupPanel
         {
             if (e.EscapePressed || (e.KeyStates & DragDropKeyStates.LeftMouseButton) != 0) return;
             var (window, cls) = Native.WindowAtCursor();
-            if (!g.IsFolder || !FocusRule.StaysOpenOver(cls)) return;
+            if (!g.IsFolder || !FocusRule.AsksOnDropOver(cls)) return;
             droppedOn = window;
             droppedClass = cls;
             droppedAt = Native.CursorPos();
