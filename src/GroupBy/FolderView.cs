@@ -62,7 +62,7 @@ partial class GroupPanel
             return;
         }
 
-        var items = FolderOps.List(g.FolderPath).Select(Launcher.FromPath).ToList();
+        var items = OrderedPaths(g).Select(Launcher.FromPath).ToList();
         SizeForItems(items.Count);
         if (items.Count == 0)
         {
@@ -123,7 +123,7 @@ partial class GroupPanel
         var seen = Contents(g);
         _drivePoll = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (s, e) =>
         {
-            if (_open != g || !IsVisible || Ui.Busy != 0) return;
+            if (_open != g || !IsVisible || Ui.Busy != 0 || _dragItemTile != null) return;
             if (Contents(g) != seen) ShowGroup(g); // 다시 그리면서 새 내용을 기억한다
         }, Dispatcher);
     }
@@ -143,7 +143,7 @@ partial class GroupPanel
         _refreshTimer ??= new DispatcherTimer(TimeSpan.FromMilliseconds(300), DispatcherPriority.Background, (s, e) =>
         {
             _refreshTimer.Stop();
-            if (_open is { IsFolder: true } g && IsVisible) ShowGroup(g);
+            if (_open is { IsFolder: true } g && IsVisible && _dragItemTile == null) ShowGroup(g); // 끄는 중이면 끝날 때 다시 그린다
         }, Dispatcher);
         _refreshTimer.Stop();
         _refreshTimer.Start();
