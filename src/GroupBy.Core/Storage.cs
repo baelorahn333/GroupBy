@@ -3,6 +3,9 @@ namespace GroupBy;
 /// <summary>Moved는 되돌릴 수 있게 기록할 이동, Failed는 사용자에게 보여 줄 내용이다.</summary>
 public record ConvertResult(string Folder, List<UndoEntry> Moved, List<string> Failed);
 
+/// <summary>그룹 이름을 바꿀 때 폴더 처리: 그대로 둔다 / 묻는다 / 함께 바꾼다</summary>
+public enum FolderRename { Keep, Ask, Automatic }
+
 /// <summary>저장소: 그룹마다 사용자가 고른 폴더 안에 진짜 폴더를 둔다.</summary>
 public static class Storage
 {
@@ -87,11 +90,21 @@ public static class Storage
         return new ConvertResult(folder, entries, failed);
     }
 
+    /// <summary>그룹 이름을 바꿀 때 폴더를 어떻게 할지. isProtected는 시스템·특수 폴더 여부다.</summary>
+    public static FolderRename RenamePolicy(Config cfg, Group g, bool isProtected)
+    {
+        if (isProtected || GroupOut.ContainsOthers(cfg, g)) return FolderRename.Keep;
+        bool made = g.OwnedFolder != null && string.Equals(g.OwnedFolder.TrimEnd('\\'), g.FolderPath.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+        bool inStorage = cfg.StoragePath.Length > 0 && IsSameOrInside(g.FolderPath, cfg.StoragePath);
+        return made && inStorage ? FolderRename.Automatic : FolderRename.Ask;
+    }
+
     /// <summary>변환 결과를 그룹에 적용한다. 화면 스레드에서 부른다.</summary>
     public static void Apply(Group g, ConvertResult r)
     {
         g.Kind = "folder";
         g.FolderPath = r.Folder;
+        g.OwnedFolder = r.Folder;
         g.Items.Clear();
     }
 

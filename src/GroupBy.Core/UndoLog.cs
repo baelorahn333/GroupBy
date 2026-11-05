@@ -25,7 +25,8 @@ public class UndoLog
     readonly string _file;
     readonly List<UndoEntry> _entries;
 
-    public IReadOnlyList<UndoEntry> Entries => _entries;
+    /// <summary>지금 기록의 사본. 되돌리기는 뒤에서 실행되므로 목록을 그대로 내주지 않는다.</summary>
+    public IReadOnlyList<UndoEntry> Entries { get { lock (_entries) return _entries.ToList(); } }
 
     public UndoLog(string file)
     {
@@ -37,9 +38,12 @@ public class UndoLog
 
     public void Add(UndoEntry e)
     {
-        _entries.Insert(0, e);
-        if (_entries.Count > Max) _entries.RemoveRange(Max, _entries.Count - Max);
-        Save();
+        lock (_entries)
+        {
+            _entries.Insert(0, e);
+            if (_entries.Count > Max) _entries.RemoveRange(Max, _entries.Count - Max);
+            Save();
+        }
     }
 
     public static bool HasGroup(Config cfg, UndoEntry e) => cfg.Groups.Any(g => g.Id == e.GroupId && !g.IsFolder);
@@ -70,8 +74,11 @@ public class UndoLog
             : FolderOps.TransferAs(e.To, Path.GetDirectoryName(e.From) ?? "", Path.GetFileName(e.From), TransferMode.Move);
         if (r.Ok)
         {
-            _entries.Remove(e);
-            Save();
+            lock (_entries)
+            {
+                _entries.Remove(e);
+                Save();
+            }
         }
         return r;
     }
@@ -80,9 +87,12 @@ public class UndoLog
     public void RenameFolder(string from, string to)
     {
         string Follow(string path) => Storage.IsSameOrInside(path, from) ? to + path.Substring(from.TrimEnd('\\').Length) : path;
-        for (int i = 0; i < _entries.Count; i++)
-            _entries[i] = _entries[i] with { From = Follow(_entries[i].From), To = Follow(_entries[i].To) };
-        Save();
+        lock (_entries)
+        {
+            for (int i = 0; i < _entries.Count; i++)
+                _entries[i] = _entries[i] with { From = Follow(_entries[i].From), To = Follow(_entries[i].To) };
+            Save();
+        }
     }
 
     static TransferResult UndoCreated(UndoEntry e, Func<string, string?>? recycle)

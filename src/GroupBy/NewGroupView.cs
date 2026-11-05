@@ -66,6 +66,7 @@ partial class GroupPanel
         if (EnsureStorage() is not { } storage) return;
 
         var g = new Group { Name = name, Kind = "folder", FolderPath = Storage.NewGroupPath(storage, name) };
+        g.OwnedFolder = g.FolderPath;
         try { Directory.CreateDirectory(g.FolderPath); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {

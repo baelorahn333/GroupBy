@@ -500,7 +500,8 @@ partial class GroupPanel : ThemedWindow
     {
         if (!Launcher.Exists(it))
         {
-            if (!g.IsFolder && Dlg.Confirm("원본 없음", $"'{it.Name}'의 원본이 이동되었거나 삭제되었습니다.\n다시 연결하시겠습니까?", "다시 연결")) Reconnect(g, it);
+            if (g.IsFolder) Dlg.Info($"'{it.Name}'을(를) 찾을 수 없습니다. 이동되었거나 삭제되었습니다.");
+            else if (Dlg.Confirm("원본 없음", $"'{it.Name}'의 원본이 이동되었거나 삭제되었습니다.\n다시 연결하시겠습니까?", "다시 연결")) Reconnect(g, it);
             return;
         }
         Close();
@@ -535,8 +536,9 @@ partial class GroupPanel : ThemedWindow
 
     void Rename(Group g)
     {
+        if (Ui.Busy != 0) { Dlg.Info("파일 작업이 끝난 뒤 다시 시도하십시오."); return; } // 옮기는 중에 폴더 이름이 바뀌면 파일이 그룹 밖에 남는다
         var n = Dlg.Input("그룹 이름", g.Name)?.Trim();
-        if (string.IsNullOrEmpty(n) || n == g.Name || IsMoving(g)) return;
+        if (string.IsNullOrEmpty(n) || n == g.Name || Ui.Busy != 0 || IsMoving(g)) return;
         g.Name = n;
         var note = RenameGroupFolder(g, n);
         App.Save();
@@ -544,21 +546,23 @@ partial class GroupPanel : ThemedWindow
         if (note != null) Dlg.Info(note);
     }
 
-    /// <summary>폴더 이름도 그룹 이름에 맞춘다. 저장소 밖의 폴더는 묻고 바꾼다. 알릴 내용이 있으면 돌려준다.</summary>
+    /// <summary>폴더 이름도 그룹 이름에 맞춘다. GroupBy가 만든 저장소 안의 폴더만 바로 바꾸고, 그 밖의 폴더는 묻는다. 알릴 내용이 있으면 돌려준다.</summary>
     string RenameGroupFolder(Group g, string name)
     {
         if (!g.IsFolder || !Directory.Exists(g.FolderPath)) return null;
-        if (Launcher.IsProtectedFolder(g.FolderPath) || GroupOut.ContainsOthers(Cfg, g))
+        var policy = Storage.RenamePolicy(Cfg, g, Launcher.IsProtectedFolder(g.FolderPath));
+        if (policy == FolderRename.Keep)
             return "이 폴더는 보호된 폴더이거나 안에 저장소나 다른 그룹이 있어 폴더 이름을 유지합니다. 그룹 이름만 변경했습니다.";
-        bool inStorage = Cfg.StoragePath.Length > 0 && Storage.IsSameOrInside(g.FolderPath, Cfg.StoragePath);
-        if (!inStorage && !Dlg.Confirm("폴더 이름 변경", $"이 그룹은 저장소 밖의 폴더에 연결되어 있습니다. 폴더 이름도 변경하시겠습니까?\n{g.FolderPath}", "변경")) return null;
+        if (policy == FolderRename.Ask && !Dlg.Confirm("폴더 이름 변경", $"이 폴더는 GroupBy가 만든 폴더가 아닐 수 있습니다. 폴더 이름도 변경하시겠습니까?\n{g.FolderPath}", "변경")) return null;
 
         StopWatching();
         var old = g.FolderPath;
         var r = FolderOps.RenameFolder(old, name);
         if (!r.Ok) return $"폴더 이름을 변경할 수 없습니다. 그룹 이름만 변경했습니다.\n{r.Error}";
         g.FolderPath = r.Dest;
+        if (policy == FolderRename.Automatic) g.OwnedFolder = r.Dest;
         App.Undo.RenameFolder(old, r.Dest);
+        HideToast(); // 알림의 실행 취소는 예전 경로를 기억한다. 최근 이동 기록에서는 계속 되돌릴 수 있다
         var folderName = Path.GetFileName(r.Dest);
         return folderName == name ? null : $"폴더 이름은 '{folderName}'(으)로 변경했습니다.";
     }

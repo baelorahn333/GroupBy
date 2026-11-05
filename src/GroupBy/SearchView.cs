@@ -36,16 +36,17 @@ partial class GroupPanel
         _top.Children.Add(_searchStatus);
 
         // 글자를 칠 때마다 찾지 않고, 입력이 잠깐 멈추면 찾는다
-        _searchTimer = new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, (s, e) =>
+        var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(150), DispatcherPriority.Background, (s, e) =>
         {
-            _searchTimer.Stop();
+            ((DispatcherTimer)s).Stop();
             StartSearch(box.Text);
         }, Dispatcher);
-        _searchTimer.Stop();
+        timer.Stop();
+        _searchTimer = timer;
         box.TextChanged += (s, e) =>
         {
-            _searchTimer.Stop();
-            _searchTimer.Start();
+            timer.Stop();
+            if (_searchTimer == timer) timer.Start(); // 화면을 떠난 뒤 한글 입력이 끝나도 다시 찾지 않는다
         };
     }
 
@@ -105,9 +106,10 @@ partial class GroupPanel
                         : null);
                 }));
             }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            catch (Exception e) // 뒤에서 실행되므로 놓치면 "찾는 중입니다."에서 멈춘다
             {
                 App.Log("검색 실패: " + e.Message);
+                if (batch.Count > 0) Send(); // 찾아 둔 결과는 보여 준다
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (!ct.IsCancellationRequested) SetSearchStatus("검색 중 오류가 발생했습니다.");

@@ -17,7 +17,14 @@ public static class FileSearch
     };
 
     static string[] Words(string query) =>
-        query.Normalize(NormalizationForm.FormC).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        Nfc(query).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+
+    /// <summary>자모가 나뉜 한글 이름도 찾게 맞춘다. 윈도우는 깨진 유니코드 이름도 허용하므로 그때는 그대로 쓴다.</summary>
+    static string Nfc(string s)
+    {
+        try { return s.Normalize(NormalizationForm.FormC); }
+        catch (ArgumentException) { return s; }
+    }
 
     /// <summary>띄어 쓴 낱말이 이름에 모두 들어 있으면 true. 대소문자는 구분하지 않는다.</summary>
     public static bool Matches(string name, string query)
@@ -28,7 +35,7 @@ public static class FileSearch
 
     static bool MatchesAll(string name, string[] words)
     {
-        var n = name.Normalize(NormalizationForm.FormC);
+        var n = Nfc(name);
         return words.All(w => n.Contains(w, StringComparison.CurrentCultureIgnoreCase));
     }
 

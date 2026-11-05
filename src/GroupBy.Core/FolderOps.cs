@@ -15,7 +15,9 @@ public static class FolderOps
     public const string ErrDenied = "권한이 없습니다.";
     public const string ErrMissing = "원본을 찾을 수 없습니다.";
     public const string ErrIntoItself = "폴더를 자신의 하위 폴더로 이동할 수 없습니다.";
-    public const string WarnSourceLeft = "복사는 완료되었으나 일부 원본을 삭제할 수 없습니다. 원본 폴더를 확인하십시오.";
+    public const string ErrInUseOrDenied = "폴더 안의 파일이 사용 중이거나 권한이 없습니다.";
+    public const string ErrHasLink = "폴더 안에 다른 폴더로 이어지는 연결(정션, 심볼릭 링크)이 있어 다른 드라이브로 이동하거나 복사할 수 없습니다.";
+    public const string WarnSourceLeft ="복사는 완료되었으나 일부 원본을 삭제할 수 없습니다. 원본 폴더를 확인하십시오.";
 
     /// <summary>테스트에서 다른 드라이브 이동 실패를 흉내 내려고 바꿀 수 있다.</summary>
     internal static Action<string, string> DirectoryMove = Directory.Move;
@@ -169,7 +171,11 @@ public static class FolderOps
 
             bool sourceLeft = false;
             if (isDir) sourceLeft = MoveOrCopyDirectory(source, dest, mode);
-            else MoveOrCopyFile(source, dest, mode);
+            else
+            {
+                MoveOrCopyFile(source, dest, mode);
+                sourceLeft = mode == TransferMode.Move && File.Exists(source); // 다른 드라이브에서는 원본을 못 지워도 성공으로 끝난다
+            }
             return new TransferResult(source, dest, true, sourceLeft ? WarnSourceLeft : "");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
@@ -193,7 +199,10 @@ public static class FolderOps
             catch (IOException e) when (IsOtherVolume(e, source, dest)) { /* 복사 후 삭제 */ }
         }
 
-        var copiedFiles = new List<string>();
+        // 연결을 따라 복사한 뒤 지우면 선택하지 않은 폴더의 파일이 지워지고, 자기 자신을 가리키면 끝나지 않는다
+        if (ContainsLink(source)) throw new LinkInsideException();
+
+        var copiedFiles = new List<CopiedFile>();
         var copiedDirs = new List<string>();
         try { CopyDirectory(source, dest, copiedFiles, copiedDirs); }
         catch
@@ -221,14 +230,27 @@ public static class FolderOps
         Directory.Delete(folder, true);
     }
 
-    /// <summary>복사한 것만 원본에서 지운다. 복사하는 동안 새로 들어온 파일은 남긴다. 모두 지웠으면 true.</summary>
-    static bool DeleteCopied(List<string> files, List<string> dirs)
+    /// <summary>복사하기 직전의 파일 상태. 지우기 전에 달라졌는지 비교한다.</summary>
+    readonly record struct CopiedFile(string Path, long Length, DateTime WrittenUtc);
+
+    sealed class LinkInsideException : IOException { }
+
+    static CopiedFile Snapshot(string file)
+    {
+        var info = new FileInfo(file);
+        return new CopiedFile(file, info.Length, info.LastWriteTimeUtc);
+    }
+
+    /// <summary>복사한 것만 원본에서 지운다. 복사하는 동안 새로 들어오거나 고친 파일은 남긴다. 모두 지웠으면 true.</summary>
+    static bool DeleteCopied(List<CopiedFile> files, List<string> dirs)
     {
         bool all = true;
-        foreach (var f in files)
+        foreach (var copied in files)
         {
+            var f = copied.Path;
             try
             {
+                if (Snapshot(f) != copied) { all = false; continue; }
                 if ((File.GetAttributes(f) & FileAttributes.ReadOnly) != 0) File.SetAttributes(f, FileAttributes.Normal);
                 File.Delete(f);
             }
@@ -243,20 +265,38 @@ public static class FolderOps
     }
 
     /// <summary>복사한 파일과 폴더를 기록한다. 원본을 지울 때 복사한 것만 지우려고.</summary>
-    static void CopyDirectory(string source, string dest, List<string> files, List<string> dirs)
+    static void CopyDirectory(string source, string dest, List<CopiedFile> files, List<string> dirs)
     {
         Directory.CreateDirectory(dest);
         dirs.Add(source);
         foreach (var f in Directory.GetFiles(source))
         {
+            var before = Snapshot(f);
             File.Copy(f, Path.Combine(dest, Path.GetFileName(f)));
-            files.Add(f);
+            files.Add(before);
         }
         foreach (var d in Directory.GetDirectories(source)) CopyDirectory(d, Path.Combine(dest, Path.GetFileName(d)), files, dirs);
     }
 
-    static IEnumerable<string> AllFiles(string source, bool isDir) =>
-        isDir ? Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories) : new[] { source };
+    static IEnumerable<string> AllFiles(string source, bool isDir) => isDir ? FilesNotThroughLinks(source) : new[] { source };
+
+    /// <summary>폴더 안의 파일. 연결 너머의 파일은 옮겨지지 않으므로 뺀다.</summary>
+    static IEnumerable<string> FilesNotThroughLinks(string dir)
+    {
+        if (IsLink(new DirectoryInfo(dir))) yield break;
+        foreach (var f in Directory.GetFiles(dir)) yield return f;
+        foreach (var d in Directory.GetDirectories(dir))
+            foreach (var f in FilesNotThroughLinks(d)) yield return f;
+    }
+
+    /// <summary>폴더 자체나 그 안에 연결(정션, 심볼릭 링크)이 있는가. OneDrive 파일은 연결이 아니다.</summary>
+    static bool ContainsLink(string dir)
+    {
+        if (IsLink(new DirectoryInfo(dir))) return true;
+        return Directory.GetFiles(dir).Any(f => IsLink(new FileInfo(f))) || Directory.GetDirectories(dir).Any(ContainsLink);
+    }
+
+    static bool IsLink(FileSystemInfo info) => info.LinkTarget != null;
 
     static bool IsLocked(string file)
     {
@@ -270,8 +310,10 @@ public static class FolderOps
     static string Message(Exception e) => e switch
     {
         FileNotFoundException or DirectoryNotFoundException => ErrMissing,
+        LinkInsideException => ErrHasLink,
         UnauthorizedAccessException => ErrDenied,
         IOException io when IsSharing(io) => ErrInUse,
+        IOException io when (io.HResult & 0xFFFF) == 5 => ErrInUseOrDenied, // 폴더 안의 파일이 열려 있으면 이렇게 실패한다
         _ => e.Message,
     };
 

@@ -135,6 +135,7 @@ partial class GroupPanel
         foreach (var (g, r) in results.Where(x => x.Result.Ok))
         {
             g.FolderPath = r.Dest;
+            g.OwnedFolder = r.Dest;
             var e = new UndoEntry(r.Source, r.Dest, DateTime.Now) { RelinkGroupId = g.Id };
             entries.Add(e);
             App.Undo.Add(e);
