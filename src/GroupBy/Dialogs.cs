@@ -35,10 +35,16 @@ static class Dlg
         return m;
     }
 
-    public static string Input(string title, string initial = "")
+    public static string Input(string title, string initial = "", string note = null)
     {
         string result = null;
         var w = Make(title, 360, out var body);
+        if (note != null)
+        {
+            var help = Message(note);
+            help.Margin = new Thickness(0, 0, 0, 12);
+            body.Children.Add(help);
+        }
         var tb = Ui.Input(initial);
         body.Children.Add(tb);
         void Ok() { if (!string.IsNullOrWhiteSpace(tb.Text)) { result = tb.Text.Trim(); w.Close(); } }

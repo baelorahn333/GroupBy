@@ -254,7 +254,7 @@ partial class GroupPanel : ThemedWindow
             return;
         }
         var area = SystemParameters.WorkArea.Width;
-        int cols = Cfg.GroupGrid.ColumnsFor(tileCount, PanelLayout.MaxGroupColumns(area));
+        int cols = Cfg.GroupColumnsFor(tileCount, PanelLayout.MaxGroupColumns(area));
         SetWidth(Math.Max(NarrowestWidth, PanelLayout.GroupWidth(cols)));
         _scroll.MaxHeight = PanelLayout.GroupViewport(Cfg.GroupGrid.Rows, _scroll.MaxHeight);
         _rowStep = L.TileHeight + L.Gap;
@@ -421,7 +421,7 @@ partial class GroupPanel : ThemedWindow
             _scroll.MaxHeight = PanelLayout.ItemsViewport(rows, available);
             return;
         }
-        _itemColumns = Cfg.ItemGrid.ColumnsFor(count, PanelLayout.MaxItemColumns(SystemParameters.WorkArea.Width));
+        _itemColumns = Cfg.ItemColumnsFor(count, PanelLayout.MaxItemColumns(SystemParameters.WorkArea.Width));
         SetWidth(Math.Max(NarrowestWidth, PanelLayout.ItemsWidth(_itemColumns)));
         _scroll.MaxHeight = PanelLayout.ItemsViewport(Cfg.ItemGrid.Rows, _scroll.MaxHeight);
     }
@@ -429,6 +429,7 @@ partial class GroupPanel : ThemedWindow
     FrameworkElement ItemGrid(Group g, List<Item> items)
     {
         var wrap = new WrapPanel { Width = L.ItemWidth * _itemColumns, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-PanelLayout.ItemOverhang, 0, -PanelLayout.ItemOverhang, 0) };
+        _itemGrid = wrap;
         for (int i = 0; i < items.Count; i++) wrap.Children.Add(ItemTile(g, items[i], i));
         return wrap;
     }
@@ -444,8 +445,19 @@ partial class GroupPanel : ThemedWindow
         name.MaxWidth = L.ItemWidth - 6;
         stack.Children.Add(name);
 
+        // 끄는 동안 아이콘이 있던 자리는 그룹 칸처럼 점선 빈자리로 보인다
+        var slot = new System.Windows.Shapes.Rectangle
+        {
+            Margin = new Thickness(6), RadiusX = 12, RadiusY = 12,
+            Stroke = Ui.SubText, StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 4, 3 },
+            Visibility = Visibility.Hidden,
+        };
+        var body = new Grid();
+        body.Children.Add(stack);
+        body.Children.Add(slot);
+
         bool exists = Launcher.Exists(it);
-        var tile = Ui.Button(stack, L.ItemWidth, L.ItemHeight, 12, null, exists ? it.Target : "원본을 찾을 수 없습니다.");
+        var tile = Ui.Button(body, L.ItemWidth, L.ItemHeight, 12, null, exists ? it.Target : "원본을 찾을 수 없습니다.");
         Ui.OnDoubleClick(tile, () => Open(g, it));
         if (!exists) tile.Opacity = 0.5;
         tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), ItemMenu(g, it)); };
@@ -459,7 +471,7 @@ partial class GroupPanel : ThemedWindow
             var p = e.GetPosition(tile);
             if (Math.Abs(p.X - d.X) < 6 && Math.Abs(p.Y - d.Y) < 6) return;
             down = null;
-            StartDragOut(tile, g, it, index);
+            StartDragOut(tile, stack, slot, g, it, index);
         };
 
         if (!g.IsFolder)
@@ -472,6 +484,26 @@ partial class GroupPanel : ThemedWindow
                 MoveItem(g, (int)e.Data.GetData(DragFormat), index);
             };
         }
+        else if (!g.IsDrive)
+        {
+            // 패널 안에서 끌면 순서를 바꾼다. 밖에서 끌어온 파일은 패널이 처리한다
+            tile.AllowDrop = true;
+            void Over(object s, DragEventArgs e)
+            {
+                if (!e.Data.GetDataPresent(DragFormat)) return;
+                e.Handled = true;
+                e.Effects = DragDropEffects.Copy;
+                ItemDragOver(tile, it);
+            }
+            tile.DragEnter += Over;
+            tile.DragOver += Over;
+            tile.Drop += (s, e) =>
+            {
+                if (!e.Data.GetDataPresent(DragFormat)) return;
+                e.Handled = true;
+                _itemOrderDropped = true;
+            };
+        }
         return tile;
     }
 
@@ -480,10 +512,11 @@ partial class GroupPanel : ThemedWindow
     /// 탐색기·바탕화면에 놓으면 탐색기가 처리하기 전에 가로채서 이동·복사·취소를 묻는다.
     /// 그 밖의 프로그램(메일 등)에 놓으면 그 프로그램이 복사해 간다.
     /// </summary>
-    void StartDragOut(FrameworkElement tile, Group g, Item it, int index)
+    void StartDragOut(Border tile, FrameworkElement stack, FrameworkElement slot, Group g, Item it, int index)
     {
         var data = new DataObject();
-        if (!g.IsFolder) data.SetData(DragFormat, index);
+        bool reorder = g.IsFolder && !g.IsDrive; // 저장소 칸은 순서를 기억하지 않는다
+        if (!g.IsFolder || reorder) data.SetData(DragFormat, index);
         var path = DragOutPath(it);
         if (path != null)
         {
@@ -506,9 +539,28 @@ partial class GroupPanel : ThemedWindow
             e.Action = DragAction.Cancel;
             e.Handled = true;
         }
+        var ghost = reorder ? GhostOf(stack) : null;
+        if (reorder)
+        {
+            ghost.IsOpen = true;
+            MoveGhost(ghost);
+            BeginItemDrag(tile, stack, slot, g, it);
+        }
+        GiveFeedbackEventHandler follow = (s, e) =>
+        {
+            if (ghost != null) MoveGhost(ghost);
+            DragAutoScroll();
+        };
+        tile.GiveFeedback += follow;
         tile.QueryContinueDrag += OnQuery;
-        DragDrop.DoDragDrop(tile, data, DragDropEffects.Copy);
-        tile.QueryContinueDrag -= OnQuery;
+        try { DragDrop.DoDragDrop(tile, data, DragDropEffects.Copy); }
+        finally
+        {
+            tile.GiveFeedback -= follow;
+            tile.QueryContinueDrag -= OnQuery;
+            if (ghost != null) ghost.IsOpen = false;
+            if (reorder) EndItemDrag(g);
+        }
         if (droppedOn != IntPtr.Zero) AskDragOut(g, it, path, droppedOn, droppedClass, droppedAt.X, droppedAt.Y);
     }
 
@@ -610,9 +662,15 @@ partial class GroupPanel : ThemedWindow
         _top.Children.Add(Header("설정", ShowHome, "그룹 목록"));
 
         SettingRow("그룹 배열", Cfg.GroupGrid.ToString(), () => ChooseGrid("그룹 배열", Cfg.GroupGrid, g => Cfg.GroupGrid = g));
-        SettingRow("아이콘 배열", Cfg.PreviewGrid.ToString(), () => ChooseGrid("아이콘 배열", Cfg.PreviewGrid, g => Cfg.PreviewGrid = g,
+        if (Cfg.GroupGrid.IsSingleRow)
+            SettingRow("한 줄 최대 그룹 수", Cfg.GroupSingleRowMax > 0 ? $"{Cfg.GroupSingleRowMax}개" : "화면에 맞게",
+                () => ChooseSingleRowMax("그룹", Cfg.GroupSingleRowMax, n => Cfg.GroupSingleRowMax = n));
+        SettingRow("아이콘 배열",Cfg.PreviewGrid.ToString(), () => ChooseGrid("아이콘 배열", Cfg.PreviewGrid, g => Cfg.PreviewGrid = g,
             new[] { new GridSize(2, 2), new GridSize(3, 3), new GridSize(4, 4) }, GridSize.MaxPreview));
         SettingRow("그룹을 열었을 때 아이콘 배열", Cfg.ItemGrid.ToString(), () => ChooseGrid("그룹을 열었을 때 아이콘 배열", Cfg.ItemGrid, g => Cfg.ItemGrid = g));
+        if (Cfg.ItemGrid.IsSingleRow)
+            SettingRow("한 줄 최대 아이콘 수", Cfg.ItemSingleRowMax > 0 ? $"{Cfg.ItemSingleRowMax}개" : "화면에 맞게",
+                () => ChooseSingleRowMax("아이콘", Cfg.ItemSingleRowMax, n => Cfg.ItemSingleRowMax = n));
         SettingRow("저장소", Cfg.StoragePath.Length > 0 ? FolderOps.Trail(Cfg.StoragePath) : "없음", () => { if (PickStorage() != null) ShowSettings(); });
         var recent = App.Undo.Entries.Take(10).ToList();
         SettingRow("최근 이동 실행 취소", recent.Count == 0 ? "없음" : $"{recent.Count}건", () =>
@@ -704,6 +762,29 @@ partial class GroupPanel : ThemedWindow
         ShowGroup(g);
     }
 
+    /// <summary>가로 한 줄에 보일 최대 그룹·아이콘 수. 넘치는 것은 세로로 스크롤한다.</summary>
+    void ChooseSingleRowMax(string noun, int current, Action<int> apply)
+    {
+        void Set(int max)
+        {
+            apply(max);
+            App.Save();
+            ShowSettings();
+        }
+        var menu = new List<Mi> { Mi.Of("화면에 맞게", () => Set(0), check: current == 0) };
+        menu.AddRange(new[] { 3, 4, 5, 6, 8 }.Select(n => Mi.Of($"{n}개", () => Set(n), check: current == n)));
+        menu.Add(Mi.Line());
+        menu.Add(Mi.Of("직접 입력...", () =>
+        {
+            var text = Dlg.Input($"한 줄 최대 {noun} 수", current > 0 ? current.ToString() : "5",
+                $"{GridSize.MinSingleRowMax}~{GridSize.MaxColumns} 사이의 숫자를 입력하십시오. 넘치는 {noun}은(는) 스크롤하여 볼 수 있습니다. 화면에 들어가지 않으면 들어가는 만큼만 표시합니다.");
+            if (text == null) return;
+            if (GridSize.TryParseSingleRowMax(text, out var n)) Set(n);
+            else Dlg.Info($"{GridSize.MinSingleRowMax}~{GridSize.MaxColumns} 사이의 숫자를 입력하십시오.");
+        }));
+        PopupMenu.ShowAt(MouseDip(), menu);
+    }
+
     /// <summary>배열 고르기: 자주 쓰는 배열 또는 직접 입력.</summary>
     void ChooseGrid(string title, GridSize current, Action<GridSize> apply, GridSize[] presets = null, int maxSize = 0, Action after = null, Mi first = null)
     {
@@ -719,10 +800,11 @@ partial class GroupPanel : ThemedWindow
         menu.Add(Mi.Line());
         menu.Add(Mi.Of("직접 입력...", () =>
         {
-            var text = Dlg.Input(title + " (열×행, 예: 6x2)", current.IsSingleRow ? "6x2" : $"{current.Columns}x{current.Rows}");
+            var text = Dlg.Input(title, current.IsSingleRow ? "2,6" : $"{current.Rows},{current.Columns}",
+                "다음 두 형식으로 입력할 수 있습니다.\n• 행,열: 2,6 (2행 6열)\n• 열x행: 6x2 (6열 2행)");
             if (text == null) return;
             if (GridSize.TryParse(text, out var g) && (maxSize == 0 || (g.Columns <= maxSize && g.Rows <= maxSize))) Set(g);
-            else Dlg.Info($"배열을 확인하십시오. 열은 1~{(maxSize > 0 ? maxSize : GridSize.MaxColumns)}, 행은 1~{(maxSize > 0 ? maxSize : GridSize.MaxRows)}까지 입력할 수 있습니다.");
+            else Dlg.Info($"배열을 확인하십시오. 행은 1~{(maxSize > 0 ? maxSize : GridSize.MaxRows)}, 열은 1~{(maxSize > 0 ? maxSize : GridSize.MaxColumns)}까지 입력할 수 있습니다. 예: 2,6 (2행 6열)");
         }));
         PopupMenu.ShowAt(MouseDip(), menu);
     }
@@ -982,6 +1064,7 @@ partial class GroupPanel : ThemedWindow
         if (e.Data.GetDataPresent(DragFormat))
         {
             if (_open is { IsFolder: false }) MoveItem(_open, (int)e.Data.GetData(DragFormat), _open.Items.Count);
+            else if (_dragItemTile != null) _itemOrderDropped = true; // 아이콘 사이 빈 곳에 놓아도 지금 자리로 들어간다
             return;
         }
         if (_atHome) { AddFolderGroups(e.Data); return; }
@@ -1038,7 +1121,7 @@ partial class GroupPanel : ThemedWindow
 
     /// <summary>그룹의 항목. 폴더 그룹은 폴더를 직접 읽는다.</summary>
     static IEnumerable<Item> ItemsOf(Group g) =>
-        g.IsFolder ? FolderOps.List(g.FolderPath).Select(Launcher.FromPath) : g.Items;
+        g.IsFolder ? OrderedPaths(g).Select(Launcher.FromPath) : g.Items;
 
     static Point MouseDip()
     {

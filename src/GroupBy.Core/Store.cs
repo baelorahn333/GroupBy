@@ -116,6 +116,8 @@ public static class Store
     {
         var defaults = new Config();
         c.StoragePath ??= "";
+        if (!GridSize.IsSingleRowMax(c.GroupSingleRowMax)) c.GroupSingleRowMax = 0;
+        if (!GridSize.IsSingleRowMax(c.ItemSingleRowMax)) c.ItemSingleRowMax = 0;
         c.PinnedDrives = (c.PinnedDrives ?? new()).Where(id => !string.IsNullOrWhiteSpace(id)).ToList();
         c.Groups = (c.Groups ?? new()).Where(g => g != null).ToList();
         foreach (var g in c.Groups)

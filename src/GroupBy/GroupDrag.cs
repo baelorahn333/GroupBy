@@ -23,7 +23,11 @@ partial class GroupPanel
         BeginGroupDrag(tile, stack, slot, g);
         ghost.IsOpen = true;
         MoveGhost(ghost);
-        GiveFeedbackEventHandler follow = (s, e) => MoveGhost(ghost);
+        GiveFeedbackEventHandler follow = (s, e) =>
+        {
+            MoveGhost(ghost);
+            DragAutoScroll();
+        };
 
         // 탐색기·바탕화면에 놓으면 탐색기가 처리하기 전에 가로채서 이동·복사·취소를 묻는다
         IntPtr droppedOn = IntPtr.Zero;
@@ -161,7 +165,7 @@ partial class GroupPanel
         _dragTile = null;
         _dragGroup = null;
         _dragOrder = null;
-        if (!_closed) ShowHome();
+        if (!_closed) KeepingScroll(ShowHome);
     }
 
     /// <summary>마우스를 따라다니는 칸 그림. 마우스 입력을 통과시켜 아래 칸들이 끌기를 받게 한다.</summary>
@@ -184,6 +188,6 @@ partial class GroupPanel
         var (x, y) = Native.CursorPos();
         var child = (FrameworkElement)ghost.Child;
         ghost.HorizontalOffset = x * Native.PixelToDip - child.Width / 2;
-        ghost.VerticalOffset = y * Native.PixelToDip - L.BoxSize / 2;
+        ghost.VerticalOffset = y * Native.PixelToDip - Math.Min(L.BoxSize, child.Height) / 2; // 그룹은 상자 가운데, 아이콘은 그림 가운데를 잡는다
     }
 }

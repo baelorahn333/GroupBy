@@ -31,6 +31,9 @@ public class Group
     /// <summary>그룹 칸에 대신 보여 줄 사진 (covers 폴더의 사본)</summary>
     public string? CoverImage { get; set; }
 
+    /// <summary>끌어서 정한 아이콘 순서 (파일 이름). 없으면 이름순이다.</summary>
+    public List<string>? ItemOrder { get; set; }
+
     /// <summary>외장 저장소의 임시 칸이면 그 볼륨 번호 (저장하지 않는다)</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string? DriveId { get; set; }
@@ -57,6 +60,20 @@ public class Config
     public List<Group> Groups { get; set; } = new();
     /// <summary>"항상 그룹에 추가"를 켠 외장 저장소의 볼륨 번호</summary>
     public List<string> PinnedDrives { get; set; } = new();
+
+    /// <summary>그룹 배열이 가로 한 줄일 때 한 줄에 보일 최대 그룹 수. 0이면 화면에 맞춘다.</summary>
+    public int GroupSingleRowMax { get; set; }
+
+    /// <summary>그룹 목록의 실제 열 수. 화면에 들어가지 않으면 화면이 우선이다.</summary>
+    public int GroupColumnsFor(int groupCount, int screenColumns) =>
+        GroupGrid.ColumnsFor(groupCount, GroupGrid.IsSingleRow && GroupSingleRowMax > 0 ? Math.Min(screenColumns, GroupSingleRowMax) : screenColumns);
+
+    /// <summary>그룹을 열었을 때 배열이 가로 한 줄이면 한 줄에 보일 최대 아이콘 수. 0이면 화면에 맞춘다.</summary>
+    public int ItemSingleRowMax { get; set; }
+
+    /// <summary>그룹을 열었을 때 실제 열 수. 화면에 들어가지 않으면 화면이 우선이다.</summary>
+    public int ItemColumnsFor(int itemCount, int screenColumns) =>
+        ItemGrid.ColumnsFor(itemCount, ItemGrid.IsSingleRow && ItemSingleRowMax > 0 ? Math.Min(screenColumns, ItemSingleRowMax) : screenColumns);
 
     /// <summary>이 그룹의 칸 안 아이콘 배열</summary>
     public GridSize PreviewOf(Group g) => g.PreviewGrid ?? PreviewGrid;

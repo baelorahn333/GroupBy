@@ -18,6 +18,36 @@ public static class GroupOrder
     }
 }
 
+/// <summary>폴더 그룹의 아이콘 순서. 파일은 건드리지 않고 설정에 파일 이름만 기억한다.</summary>
+public static class ItemOrder
+{
+    /// <summary>기억한 순서대로 앞에 놓고, 새 파일은 원래 순서대로 뒤에 놓는다. 사라진 파일은 무시한다.</summary>
+    public static List<string> Sort(IEnumerable<string> paths, IReadOnlyList<string>? saved)
+    {
+        var list = paths.ToList();
+        if (saved == null || saved.Count == 0) return list;
+        var rank = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        for (int i = 0; i < saved.Count; i++) rank.TryAdd(saved[i], i);
+        int Rank(string p) => rank.TryGetValue(Path.GetFileName(p), out var r) ? r : int.MaxValue;
+        return list.OrderBy(Rank).ToList(); // 순서가 같으면 원래 순서를 유지한다
+    }
+
+    /// <summary>from을 to의 자리로 옮긴다. 바뀌지 않으면 false.</summary>
+    public static bool Move(List<string> paths, string from, string to)
+    {
+        int a = paths.FindIndex(p => string.Equals(p, from, StringComparison.OrdinalIgnoreCase));
+        int b = paths.FindIndex(p => string.Equals(p, to, StringComparison.OrdinalIgnoreCase));
+        if (a < 0 || b < 0 || a == b) return false;
+        var moving = paths[a];
+        paths.RemoveAt(a);
+        paths.Insert(b, moving);
+        return true;
+    }
+
+    /// <summary>저장할 파일 이름들. 폴더 이름이 바뀌어도 순서가 유지된다.</summary>
+    public static List<string> Names(IEnumerable<string> paths) => paths.Select(p => Path.GetFileName(p)).ToList();
+}
+
 /// <summary>그룹 칸에 보여 줄 사진. 원본을 옮기거나 지워도 괜찮도록 사본을 둔다.</summary>
 public static class Covers
 {
