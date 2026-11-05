@@ -12,7 +12,7 @@ public class ReviewFixTests : IDisposable
     public void Dispose()
     {
         FolderOps.DirectoryMove = Directory.Move;
-        FolderOps.DirectoryDelete = FolderOps.DeleteTree;
+        FolderOps.BeforeSourceDelete = _ => { };
         foreach (var f in Directory.GetFiles(_t.Path, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
         _t.Dispose();
     }
@@ -51,7 +51,7 @@ public class ReviewFixTests : IDisposable
     public void Move_AcrossVolumes_SourceDeleteFails_ReportsPartialAndLogsUndo()
     {
         FolderOps.DirectoryMove = (_, _) => throw NotSameDevice();
-        FolderOps.DirectoryDelete = _ => throw new IOException("삭제 실패");
+        FolderOps.BeforeSourceDelete = _ => throw new IOException("삭제 실패");
         var d = Folder("a.mp4");
         var log = new UndoLog(Path.Combine(_t.Path, "undo.json"));
         var r = FolderOps.Transfer(d, Dst, TransferMode.Move, log);

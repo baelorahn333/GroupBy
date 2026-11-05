@@ -136,7 +136,7 @@ partial class GroupPanel
 
     void HandleFolderDrop(Group g, string[] paths, List<Item> sites)
     {
-        if (!Directory.Exists(g.FolderPath)) return;
+        if (!Directory.Exists(g.FolderPath) || IsMoving(g)) return;
 
         if (paths.Length > 0)
         {
@@ -291,7 +291,12 @@ partial class GroupPanel
         ShowToast("처리 중입니다...", null, null, sticky: true);
         Ui.Busy++;
         List<TransferResult> results;
-        try { results = await Task.Run(() => paths.Select(p => FolderOps.Transfer(p, g.FolderPath, mode, null)).ToList()); }
+        try
+        {
+            results = await Task.Run(() => paths.Select(p => mode == TransferMode.Move && Storage.IsOnDesktop(p, Launcher.Desktops)
+                ? Storage.TransferFromDesktop(p, g.FolderPath)
+                : FolderOps.Transfer(p, g.FolderPath, mode, null)).ToList());
+        }
         finally { Ui.Busy--; }
         HideToast();
 
@@ -301,7 +306,8 @@ partial class GroupPanel
             var what = done.Count == 1 ? Path.GetFileName(done[0].Dest) : $"{done.Count}개 항목";
             if (mode == TransferMode.Move)
             {
-                var entries = done.Select(r => new UndoEntry(r.Source, r.Dest, DateTime.Now)).ToList();
+                // 권한이 없어 복사한 바로 가기는 되돌릴 이동이 아니다
+                var entries = done.Where(r => r.Error != Storage.NoteCopiedInstead).Select(r => new UndoEntry(r.Source, r.Dest, DateTime.Now)).ToList();
                 foreach (var e in entries) App.Undo.Add(e);
                 ShowToast($"{what}을(를) 이동했습니다.", "실행 취소", () => UndoMoves(entries, () => { if (_open == g) ShowGroup(g); }));
             }
@@ -326,7 +332,9 @@ partial class GroupPanel
         var done = results.Where(r => r.Result.Ok).ToList();
         var withItem = done.Where(r => r.Entry.Item != null).ToList();
         var notRestored = withItem.Where(r => !UndoLog.RestoreItem(Cfg, r.Entry, r.Result.Dest)).ToList();
-        if (withItem.Count > 0) App.Save();
+        var relinked = done.Where(r => r.Entry.RelinkGroupId != null).ToList();
+        foreach (var r in relinked) UndoLog.RelinkGroup(Cfg, r.Entry, r.Result.Dest);
+        if (withItem.Count > 0 || relinked.Count > 0) App.Save();
         if (!_closed) refresh();
 
         foreach (var w in done.Where(r => r.Result.Error.Length > 0)) Dlg.Info($"{Path.GetFileName(w.Entry.To)}: {w.Result.Error}");

@@ -17,6 +17,11 @@ public static class GroupOut
         return sameParent || isProtected ? GroupOutChoice.CopyOnly : GroupOutChoice.MoveOrCopy;
     }
 
+    /// <summary>이 그룹 폴더 안에 저장소나 다른 그룹 폴더가 있는가 (옮기면 함께 끊어진다)</summary>
+    public static bool ContainsOthers(Config cfg, Group g) =>
+        (cfg.StoragePath.Length > 0 && Storage.IsSameOrInside(cfg.StoragePath, g.FolderPath))
+        || cfg.Groups.Any(o => o != g && o.IsFolder && Storage.IsSameOrInside(o.FolderPath, g.FolderPath));
+
     /// <summary>실행 취소: 그룹을 원래 자리에 다시 넣는다. 사진과 배열은 그룹에 그대로 남아 있다.</summary>
     public static void Restore(Config cfg, Group g, int index, string folderPath)
     {

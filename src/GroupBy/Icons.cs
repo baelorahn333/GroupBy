@@ -106,7 +106,7 @@ static class Icons
             f.Freeze();
             return f;
         }
-        catch (Exception e) when (e is IOException or NotSupportedException or FileFormatException or UnauthorizedAccessException) { return null; }
+        catch (Exception e) when (e is IOException or NotSupportedException or FileFormatException or UnauthorizedAccessException or COMException or ArgumentException or InvalidOperationException) { return null; }
     }
 
     public static ImageSource Get(Item it)
@@ -124,7 +124,16 @@ static class Icons
     }
 
     /// <summary>패널을 닫을 때 아이콘 그림을 메모리에서 내린다.</summary>
-    public static void ClearCache() => Cache.Clear();
+    public static void ClearCache()
+    {
+        Cache.Clear();
+        GifCover.Clear();
+    }
+
+    public static void ForgetCover(string path)
+    {
+        if (path != null) Cache.Remove("c|" + path);
+    }
 
     public static void Forget(Item it)
     {
@@ -189,7 +198,10 @@ static class Icons
         {
             var iid = typeof(IShellItemImageFactory).GUID;
             if (SHCreateItemFromParsingName(path, IntPtr.Zero, ref iid, out var factory) != 0 || factory == null) return null;
-            if (factory.GetImage(new ThumbSize { X = pixels, Y = pixels }, 0x8 /*SIIGBF_THUMBNAILONLY*/, out bitmap) != 0) return null;
+            int made;
+            try { made = factory.GetImage(new ThumbSize { X = pixels, Y = pixels }, 0x8 /*SIIGBF_THUMBNAILONLY*/, out bitmap); }
+            finally { Marshal.ReleaseComObject(factory); }
+            if (made != 0) return null;
 
             var dib = new DibSection();
             if (GetObject(bitmap, Marshal.SizeOf<DibSection>(), ref dib) == 0 || dib.Bits == IntPtr.Zero || dib.BitsPixel != 32) return null;

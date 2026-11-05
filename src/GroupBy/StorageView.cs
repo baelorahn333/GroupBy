@@ -6,11 +6,25 @@ namespace GroupBy;
 partial class GroupPanel
 {
     static bool _convertAsked; // 이번 실행에서 이미 물었으면 다시 묻지 않는다
+    static readonly HashSet<Group> _moving = new(); // 폴더를 옮기거나 변환하는 중인 그룹
 
-    /// <summary>저장소를 고른다. 취소하면 null.</summary>
+    /// <summary>폴더를 옮기는 중인 그룹이면 알리고 true. 그동안 파일을 넣거나 지우지 않게 한다.</summary>
+    static bool IsMoving(Group g)
+    {
+        if (!_moving.Contains(g)) return false;
+        Dlg.Info($"'{g.Name}' 폴더를 옮기는 중입니다. 완료된 후 다시 시도하십시오.");
+        return true;
+    }
+
+    /// <summary>저장소를 고른다. 취소하거나 쓸 수 없는 폴더면 null.</summary>
     string PickStorage()
     {
         if (PickFolder("저장소 폴더 선택") is not { } p) return null;
+        if (Storage.CheckStorage(p, Launcher.Desktops, Cfg, App.P.Root) is { } why)
+        {
+            Dlg.Info(why);
+            return null;
+        }
         Cfg.StoragePath = p;
         App.Save();
         return p;
@@ -37,64 +51,106 @@ partial class GroupPanel
         RunConvert(lists, storage);
     }
 
+    /// <summary>그룹을 하나씩 변환하고 그때마다 저장한다. 중간에 끊겨도 끝난 그룹과 옮긴 파일 기록은 남는다.</summary>
     async void RunConvert(List<Group> lists, string storage)
     {
         ShowToast("처리 중입니다...", null, null, sticky: true);
         Ui.Busy++;
-        List<(Group Group, ConvertResult Result, string Error)> results;
+        foreach (var g in lists) _moving.Add(g);
+        var moved = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var entries = new List<UndoEntry>();
+        var notes = new List<string>();
+        var desktops = Launcher.Desktops;
         try
         {
-            results = await Task.Run(() => lists.Select(g =>
+            foreach (var g in lists)
             {
-                try { return (g, Storage.Convert(g, storage, Launcher.Desktops, MakeShortcutOnUi), (string)null); }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return (g, (ConvertResult)null, e.Message); }
-            }).ToList());
+                var items = g.Items.ToList();
+                try
+                {
+                    var r = await Task.Run(() => Storage.ConvertItems(g.Name, items, storage, desktops, MakeShortcutOnUi, moved,
+                        e => Dispatcher.Invoke(() => App.Undo.Add(e))));
+                    Storage.Apply(g, r);
+                    Storage.RelinkMoved(Cfg, moved);
+                    App.Save();
+                    entries.AddRange(r.Moved);
+                    notes.AddRange(r.Failed);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    notes.Add($"{g.Name}: 변환하지 못했습니다. 그룹은 그대로 유지됩니다. ({e.Message})");
+                }
+            }
         }
-        finally { Ui.Busy--; }
+        finally
+        {
+            Ui.Busy--;
+            foreach (var g in lists) _moving.Remove(g);
+        }
         HideToast();
-        App.Save();
-        foreach (var e in results.Where(r => r.Result != null).SelectMany(r => r.Result.Moved)) App.Undo.Add(e);
-        if (!_closed) ShowHome();
-
-        var failed = results.Where(r => r.Error != null).Select(r => $"{r.Group.Name}: {r.Error}")
-            .Concat(results.Where(r => r.Result != null).SelectMany(r => r.Result.Failed)).ToList();
-        if (failed.Count > 0)
-            Dlg.Info("다음 항목은 변환하지 못했습니다. 원본은 변경되지 않았으며, 필요하면 그룹에 다시 넣으십시오.\n\n" + string.Join("\n", failed));
+        if (!_closed)
+        {
+            ShowHome();
+            if (entries.Count > 0)
+                ShowToast($"{entries.Count}개 항목을 이동했습니다.", "실행 취소", () => UndoMoves(entries, ShowHome));
+        }
+        if (notes.Count > 0) Dlg.Info("변환을 완료했습니다. 다음 항목을 확인하십시오.\n\n" + string.Join("\n", notes.Take(15)) + (notes.Count > 15 ? $"\n외 {notes.Count - 15}건" : ""));
     }
 
     /// <summary>바로 가기 만들기는 COM이라 화면 스레드에서 한다.</summary>
     bool MakeShortcutOnUi(string lnk, string target) => Dispatcher.Invoke(() => Launcher.CreateShortcut(lnk, target));
 
-    /// <summary>폴더 그룹의 폴더를 저장소로 옮기고 연결도 옮긴 곳으로 바꾼다.</summary>
-    async void MoveGroupToStorage(Group g)
+    /// <summary>폴더 그룹들의 폴더를 저장소로 옮기고 연결도 옮긴 곳으로 바꾼다. 한 번만 묻고, 한 번에 되돌린다.</summary>
+    void MoveGroupsToStorage(List<Group> groups)
     {
         if (EnsureStorage() is not { } storage) return;
-        var from = g.FolderPath;
-        if (!Dlg.Confirm("저장소로 이동", $"'{g.Name}' 폴더를 저장소로 이동하시겠습니까?\n{from}\n→ {storage}", "이동")) return;
+        var targets = groups.Where(g => Directory.Exists(g.FolderPath) && !Launcher.IsProtectedFolder(g.FolderPath)
+            && !_moving.Contains(g)
+            && !string.Equals(Path.GetDirectoryName(g.FolderPath.TrimEnd('\\'))?.TrimEnd('\\'), storage.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)
+            && !Storage.IsSameOrInside(storage, g.FolderPath)).ToList();
+        if (targets.Count == 0) { Dlg.Info("저장소로 이동할 수 있는 폴더가 없습니다."); return; }
 
+        var what = targets.Count == 1 ? $"'{targets[0].Name}' 폴더를" : $"폴더 {targets.Count}개를";
+        var from = targets.Count == 1 ? targets[0].FolderPath + "\n→ " : "";
+        if (Dlg.Confirm("저장소로 이동", $"{what} 저장소로 이동하시겠습니까?\n{from}{storage}", "이동")) RunMoveToStorage(targets, storage);
+    }
+
+    async void RunMoveToStorage(List<Group> targets, string storage)
+    {
         StopWatching();
         ShowToast("처리 중입니다...", null, null, sticky: true);
         Ui.Busy++;
-        TransferResult r;
-        try { r = await Task.Run(() => FolderOps.Transfer(from, storage, TransferMode.Move, null)); }
-        finally { Ui.Busy--; }
-        HideToast();
-        if (!r.Ok) { ReportFailures(new() { $"{g.Name}: {r.Error}" }); return; }
-
-        g.FolderPath = r.Dest;
-        App.Save();
-        if (!_closed) ShowHome();
-        ShowToast($"{g.Name} 폴더를 이동했습니다.", "실행 취소", async () =>
+        foreach (var g in targets) _moving.Add(g);
+        var plan = targets.Select(g => (Group: g, Folder: g.FolderPath)).ToList();
+        List<(Group Group, TransferResult Result)> results;
+        try { results = await Task.Run(() => plan.Select(x => (x.Group, FolderOps.Transfer(x.Folder, storage, TransferMode.Move, null))).ToList()); }
+        finally
         {
-            Ui.Busy++;
-            TransferResult back;
-            try { back = await Task.Run(() => FolderOps.Transfer(r.Dest, Path.GetDirectoryName(from), TransferMode.Move, null)); }
-            finally { Ui.Busy--; }
-            if (!back.Ok) { ReportFailures(new() { $"{g.Name}: {back.Error}" }); return; }
-            g.FolderPath = back.Dest;
-            App.Save();
-            if (!_closed) ShowHome();
-        });
-        if (r.Error.Length > 0) Dlg.Info($"{g.Name}: {r.Error}");
+            Ui.Busy--;
+            foreach (var g in targets) _moving.Remove(g);
+        }
+        HideToast();
+
+        var entries = new List<UndoEntry>();
+        foreach (var (g, r) in results.Where(x => x.Result.Ok))
+        {
+            g.FolderPath = r.Dest;
+            g.OwnedFolder = r.Dest;
+            var e = new UndoEntry(r.Source, r.Dest, DateTime.Now) { RelinkGroupId = g.Id };
+            entries.Add(e);
+            App.Undo.Add(e);
+        }
+        App.Save();
+        if (!_closed)
+        {
+            ShowHome();
+            if (entries.Count > 0)
+            {
+                var done = entries.Count == 1 ? $"{results.First(x => x.Result.Ok).Group.Name} 폴더를" : $"폴더 {entries.Count}개를";
+                ShowToast($"{done} 이동했습니다.", "실행 취소", () => UndoMoves(entries, ShowHome));
+            }
+        }
+        foreach (var (g, r) in results.Where(x => x.Result.Ok && x.Result.Error.Length > 0)) Dlg.Info($"{g.Name}: {r.Error}");
+        ReportFailures(results.Where(x => !x.Result.Ok).Select(x => $"{x.Group.Name}: {x.Result.Error}").ToList());
     }
 }

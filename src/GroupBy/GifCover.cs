@@ -11,14 +11,47 @@ static class GifCover
 {
     const int MaxPixels = 200, MaxFrames = 120; // 메모리를 적게 쓰려고 크기와 장면 수를 제한한다
 
+    static readonly Dictionary<string, ObjectAnimationUsingKeyFrames> Built = new(); // 화면을 다시 그려도 다시 만들지 않는다
+    static readonly Dictionary<string, ImageBrush> Waiting = new();                  // 만드는 중인 GIF와 재생할 브러시
+    static int _generation;
+
+    /// <summary>패널을 닫을 때 장면들을 메모리에서 내린다. 만드는 중이던 결과는 버린다.</summary>
+    public static void Clear()
+    {
+        _generation++;
+        Built.Clear();
+        Waiting.Clear();
+    }
+
     /// <summary>장면이 준비되면 브러시에서 재생한다. 장면이 하나면 그대로 둔다.</summary>
     public static void Play(string path, ImageBrush brush)
     {
+        if (Built.TryGetValue(path, out var ready))
+        {
+            if (ready != null) brush.BeginAnimation(ImageBrush.ImageSourceProperty, ready);
+            return;
+        }
+        bool running = Waiting.ContainsKey(path);
+        Waiting[path] = brush;
+        if (running) return;
+
         var dispatcher = brush.Dispatcher;
+        int generation = _generation;
         var thread = new Thread(() =>
         {
-            var anim = Build(path);
-            if (anim != null) dispatcher.BeginInvoke(new Action(() => brush.BeginAnimation(ImageBrush.ImageSourceProperty, anim)));
+            ObjectAnimationUsingKeyFrames anim = null;
+            try { anim = Build(path); }
+            catch (Exception e) { App.Log("GIF 커버를 만들 수 없습니다: " + e.Message); } // 이 스레드의 오류는 프로그램을 끝내므로 모두 받는다
+            finally
+            {
+                dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (generation != _generation) return;
+                    Built[path] = anim;
+                    if (Waiting.Remove(path, out var target) && anim != null) target.BeginAnimation(ImageBrush.ImageSourceProperty, anim);
+                }));
+                System.Windows.Threading.Dispatcher.CurrentDispatcher.InvokeShutdown();
+            }
         }) { IsBackground = true };
         thread.SetApartmentState(ApartmentState.STA); // 그림을 합치는 작업은 STA 스레드에서만 된다
         thread.Start();
@@ -30,7 +63,7 @@ static class GifCover
         try
         {
             using var fs = File.OpenRead(path);
-            var gif = new GifBitmapDecoder(fs, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+            var gif = new GifBitmapDecoder(fs, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.None); // 장면을 한꺼번에 풀어 두지 않는다
             if (gif.Frames.Count < 2) return null;
 
             int width = Meta(gif.Metadata, "/logscrdesc/Width", gif.Frames[0].PixelWidth);
