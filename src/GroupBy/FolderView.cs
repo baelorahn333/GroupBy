@@ -19,7 +19,7 @@ partial class GroupPanel
 
     void ShowFolder(Group g)
     {
-        var header = Header(g.Name, ShowHome, "그룹 목록", () => Rename(g));
+        var header = Header(g.Name, ShowHome, "그룹 목록", g.IsDrive ? null : () => Rename(g));
         var openBtn = Ui.Button(Ui.Glyph(Ui.GlyphFolder, 16, 1.6), 36, 36, 10, () => OpenFolder(g), "폴더 열기");
         openBtn.Margin = new Thickness(0, -6, 0, -6);
         DockPanel.SetDock(openBtn, Dock.Right);
@@ -41,7 +41,13 @@ partial class GroupPanel
         if (!Directory.Exists(g.FolderPath))
         {
             StopWatching();
-            var msg = Ui.Label("폴더를 찾을 수 없습니다.", 13, Ui.SubText);
+            if (g.IsDrive)
+            {
+                ShowHome();
+                ShowToast("외장 저장소의 연결이 해제되었습니다.", null, null);
+                return;
+            }
+            var msg =Ui.Label("폴더를 찾을 수 없습니다.", 13, Ui.SubText);
             msg.HorizontalAlignment = HorizontalAlignment.Center;
             msg.Margin = new Thickness(0, 12, 0, 12);
             _root.Children.Add(msg);
@@ -78,6 +84,7 @@ partial class GroupPanel
 
     static void OpenFolder(Group g)
     {
+        if (g.IsDrive) { OpenDriveInExplorer(g.FolderPath); return; }
         if (Directory.Exists(g.FolderPath))
             Process.Start(new ProcessStartInfo("explorer.exe", "\"" + g.FolderPath + "\"") { UseShellExecute = true });
     }
@@ -225,7 +232,7 @@ partial class GroupPanel
             buttons.Children.Add(b);
         }
         sp.Children.Add(buttons);
-        sp.Children.Add(always);
+        if (!g.IsDrive) sp.Children.Add(always); // 저장소는 매번 묻는다
 
         var card = new Border
         {

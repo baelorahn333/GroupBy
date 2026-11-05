@@ -47,15 +47,61 @@ static class App
         _msgWindow.AddHook(WndProc);
         if (!Native.RegisterEmergencyKey(_msgWindow.Handle)) Log("Ctrl+Alt+Q를 등록할 수 없습니다. 다른 프로그램에서 사용 중입니다.");
 
+        RefreshDrives();
+
         _cts = new CancellationTokenSource();
         _ = Task.Run(() => PipeLoop(_cts.Token));
-        if (settingsBroken) Dlg.Info("설정 파일을 읽을 수 없어 기본 설정으로 시작합니다. 이전 설정은 config.json.broken 파일로 보관했습니다.");
+        if (settingsBroken) Dlg.Info("설정 파일을 읽을 수 없어 직전 저장본 또는 기본 설정으로 시작합니다. 읽지 못한 설정은 config.json.broken 파일로 보관합니다.");
 
         if (!background)
         {
             var (x, y) = Native.CursorPos();
             RaiseToggle(x, y);
         }
+    }
+
+    /// <summary>지금 연결된 외장 저장소</summary>
+    public static IReadOnlyList<ExternalDrive> Drives { get; private set; } = Array.Empty<ExternalDrive>();
+
+    /// <summary>외장 저장소가 연결되거나 해제되었을 때 (화면 스레드)</summary>
+    public static event Action DrivesChanged;
+
+    static int _driveScan;
+
+    /// <summary>드라이브 확인은 잠든 디스크를 기다릴 수 있어 뒤에서 한다. 연속으로 불리면 마지막 것만 반영한다.</summary>
+    public static void RefreshDrives(int delayMs = 0)
+    {
+        int scan = ++_driveScan;
+        var ui = Application.Current?.Dispatcher;
+        if (ui == null) return;
+        _ = Task.Run(async () =>
+        {
+            if (delayMs > 0) await Task.Delay(delayMs);
+            var found = ScanDrives();
+            _ = ui.BeginInvoke(new Action(() =>
+            {
+                if (scan != _driveScan || found.SequenceEqual(Drives)) return;
+                Drives = found;
+                DrivesChanged?.Invoke();
+            }));
+        });
+    }
+
+    static List<ExternalDrive> ScanDrives()
+    {
+        var found = new List<ExternalDrive>();
+        var system = Path.GetPathRoot(Environment.SystemDirectory);
+        foreach (var d in DriveInfo.GetDrives())
+        {
+            try
+            {
+                if (string.Equals(d.Name, system, StringComparison.OrdinalIgnoreCase) || !d.IsReady) continue;
+                if (ExternalDrives.IsExternal(d.DriveType, Native.BusTypeOf(d.Name)))
+                    found.Add(new ExternalDrive(Native.VolumeId(d.Name) ?? d.Name, d.Name, d.VolumeLabel));
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Log("드라이브 확인 실패: " + e.Message); }
+        }
+        return found;
     }
 
     /// <summary>스킨을 적용한다. "taskbar"면 지금 윈도우 작업표시줄 색을 읽어서 맞춘다.</summary>
@@ -149,6 +195,9 @@ static class App
             handled = true;
             EmergencyExit();
         }
+        const int WM_DEVICECHANGE = 0x219, DBT_DEVNODES_CHANGED = 7, DBT_DEVICEARRIVAL = 0x8000, DBT_DEVICEREMOVECOMPLETE = 0x8004;
+        if (msg == WM_DEVICECHANGE && wParam.ToInt32() is DBT_DEVNODES_CHANGED or DBT_DEVICEARRIVAL or DBT_DEVICEREMOVECOMPLETE)
+            RefreshDrives(500); // 드라이브 문자가 잡힐 때까지 잠깐 기다린다
         return IntPtr.Zero;
     }
 

@@ -147,6 +147,34 @@ static class Native
         return code;
     }
 
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool GetVolumeNameForVolumeMountPoint(string mountPoint, System.Text.StringBuilder name, uint size);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle device, uint code, byte[] input, uint inputSize, byte[] output, uint outputSize, out uint returned, IntPtr overlapped);
+
+    /// <summary>드라이브 문자가 바뀌어도 그대로인 볼륨 번호. 모르면 null.</summary>
+    public static string VolumeId(string root)
+    {
+        var name = new System.Text.StringBuilder(64);
+        return GetVolumeNameForVolumeMountPoint(root, name, (uint)name.Capacity) ? name.ToString() : null;
+    }
+
+    /// <summary>드라이브의 연결 방식 (7 = USB). 모르면 null. 드라이브 내용은 읽지 않는다.</summary>
+    public static int? BusTypeOf(string root)
+    {
+        const uint ShareReadWrite = 3, OpenExisting = 3, IoctlStorageQueryProperty = 0x2D1400;
+        using var device = CreateFile(@"\\.\" + root.TrimEnd('\\'), 0, ShareReadWrite, IntPtr.Zero, OpenExisting, 0, IntPtr.Zero);
+        if (device.IsInvalid) return null;
+        var query = new byte[12]; // StorageDeviceProperty, PropertyStandardQuery
+        var descriptor = new byte[512];
+        if (!DeviceIoControl(device, IoctlStorageQueryProperty, query, (uint)query.Length, descriptor, (uint)descriptor.Length, out var returned, IntPtr.Zero) || returned < 32) return null;
+        return BitConverter.ToInt32(descriptor, 28); // STORAGE_DEVICE_DESCRIPTOR.BusType
+    }
+
     /// <summary>윈도우 11 둥근 모서리</summary>
     public static void RoundCorners(IntPtr h)
     {

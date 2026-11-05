@@ -14,7 +14,7 @@ partial class GroupPanel : ThemedWindow
 {
     const string DragFormat = "groupby-item";
     const string GroupDragFormat = "GroupBy.GroupOrder";
-    const double NarrowestWidth = 240, EmptyWidth = 280; // 제목 줄이 들어갈 폭, 그룹이 없을 때 안내가 들어갈 폭
+    const double NarrowestWidth = 250, EmptyWidth = 280; // 제목 줄이 들어갈 폭, 그룹이 없을 때 안내가 들어갈 폭
 
     static GroupPanel _current;
     DateTime _droppedAt = DateTime.MinValue;
@@ -101,6 +101,7 @@ partial class GroupPanel : ThemedWindow
             _lastClosedAt = DateTime.Now;
             StopWatching();
             StopSearch();
+            App.DrivesChanged -= OnDrivesChanged;
             _toastTimer?.Stop();
             _leftTimer?.Stop();
             if (_current == this) _current = null;
@@ -117,7 +118,9 @@ partial class GroupPanel : ThemedWindow
             PopupMenu.ShowAt(MouseDip(), menu);
         };
 
+        App.DrivesChanged += OnDrivesChanged;
         ShowHome();
+        App.RefreshDrives();
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(ConvertListGroupsIfAny));
     }
 
@@ -209,10 +212,18 @@ partial class GroupPanel : ThemedWindow
         plus.Margin = new Thickness(0, -6, 0, -6);
         DockPanel.SetDock(plus, Dock.Right);
         header.Children.Add(plus);
+        if (App.Drives.Count > 0)
+        {
+            var usb = DriveButton();
+            DockPanel.SetDock(usb, Dock.Right);
+            header.Children.Add(usb);
+        }
         header.Children.Add(Ui.Label("GroupBy", 16, Ui.Text, FontWeights.Medium));
         _top.Children.Add(header);
 
-        if (Cfg.Groups.Count == 0)
+        var driveTiles = ExternalDrives.GroupsFor(Cfg, App.Drives);
+        int tileCount = Cfg.Groups.Count + driveTiles.Count;
+        if (tileCount == 0)
         {
             var none = Ui.Label("그룹이 없습니다. 새 그룹을 만들거나 폴더를 여기로 끌어다 놓으십시오.", 12, Ui.SubText);
             none.TextWrapping = TextWrapping.Wrap;
@@ -223,12 +234,12 @@ partial class GroupPanel : ThemedWindow
             return;
         }
         var area = SystemParameters.WorkArea.Width;
-        int cols = Cfg.GroupGrid.ColumnsFor(Cfg.Groups.Count, PanelLayout.MaxGroupColumns(area));
+        int cols = Cfg.GroupGrid.ColumnsFor(tileCount, PanelLayout.MaxGroupColumns(area));
         SetWidth(Math.Max(NarrowestWidth, PanelLayout.GroupWidth(cols)));
         _scroll.MaxHeight = PanelLayout.GroupViewport(Cfg.GroupGrid.Rows, _scroll.MaxHeight);
         _rowStep = L.TileHeight + L.Gap;
         var grid = new WrapPanel { Width = cols * (L.BoxSize + L.Gap), HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, -L.Gap, -L.Gap) };
-        foreach (var g in Cfg.Groups) grid.Children.Add(GroupTile(g));
+        foreach (var g in Cfg.Groups.Concat(driveTiles)) grid.Children.Add(GroupTile(g));
         _groupGrid = grid;
 
         _root.Children.Add(grid);
@@ -276,7 +287,12 @@ partial class GroupPanel : ThemedWindow
         var tile = Ui.Button(body, L.BoxSize, L.TileHeight, 0, null, g.IsFolder ? g.FolderPath : null);
         Ui.OnDoubleClick(tile, () => ShowGroup(g));
         tile.Margin = new Thickness(0, 0, L.Gap, L.Gap);
-        tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), GroupMenu(g)); };
+        tile.MouseRightButtonUp += (s, e) =>
+        {
+            e.Handled = true;
+            var menu = g.IsDrive && App.Drives.FirstOrDefault(d => d.Id == g.DriveId) is { } drive ? DriveMenu(drive) : GroupMenu(g);
+            PopupMenu.ShowAt(MouseDip(), menu);
+        };
 
         // 칸을 끌면 다른 칸들이 비켜나 빈자리가 생기고, 놓으면 그 자리로 들어간다
         Point? down = null;
@@ -284,7 +300,7 @@ partial class GroupPanel : ThemedWindow
         tile.PreviewMouseLeftButtonUp += (s, e) => down = null;
         tile.PreviewMouseMove += (s, e) =>
         {
-            if (down is not { } d || e.LeftButton != MouseButtonState.Pressed) return;
+            if (g.IsDrive || down is not { } d || e.LeftButton != MouseButtonState.Pressed) return; // 저장소 칸은 순서를 바꾸거나 끌어내지 않는다
             var p = e.GetPosition(tile);
             if (Math.Abs(p.X - d.X) < 6 && Math.Abs(p.Y - d.Y) < 6) return;
             down = null;
