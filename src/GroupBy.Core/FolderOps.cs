@@ -16,8 +16,9 @@ public static class FolderOps
     public const string ErrMissing = "원본을 찾을 수 없습니다.";
     public const string ErrIntoItself = "폴더를 자신의 하위 폴더로 이동할 수 없습니다.";
     public const string ErrInUseOrDenied = "폴더 안의 파일이 사용 중이거나 권한이 없습니다.";
-    public const string ErrHasLink = "폴더 안에 다른 폴더로 이어지는 연결(정션, 심볼릭 링크)이 있어 다른 드라이브로 이동하거나 복사할 수 없습니다.";
-    public const string WarnSourceLeft ="복사는 완료되었으나 일부 원본을 삭제할 수 없습니다. 원본 폴더를 확인하십시오.";
+    public const string ErrHasLink = "폴더 또는 그 안에 다른 위치로 이어지는 연결(정션, 심볼릭 링크)이 있어 복사하거나 다른 드라이브로 이동할 수 없습니다.";
+    public const string WarnSourceChanged = "복사하는 동안 변경된 파일이 있어 원본을 남겼습니다. 대상의 사본은 변경 전 내용입니다. 원본을 삭제하기 전에 확인하십시오.";
+    public const string WarnSourceLeft = "복사는 완료되었으나 일부 원본을 삭제할 수 없습니다. 원본 폴더를 확인하십시오.";
 
     /// <summary>테스트에서 다른 드라이브 이동 실패를 흉내 내려고 바꿀 수 있다.</summary>
     internal static Action<string, string> DirectoryMove = Directory.Move;
@@ -169,14 +170,14 @@ public static class FolderOps
             // 옮길 때만 사용 중인지 본다. 복사는 열려 있는 파일도 대개 가능하다.
             if (mode == TransferMode.Move && AllFiles(source, isDir).Any(IsLocked)) return Fail(source, ErrInUse);
 
-            bool sourceLeft = false;
-            if (isDir) sourceLeft = MoveOrCopyDirectory(source, dest, mode);
+            var warning = "";
+            if (isDir) warning = MoveOrCopyDirectory(source, dest, mode);
             else
             {
                 MoveOrCopyFile(source, dest, mode);
-                sourceLeft = mode == TransferMode.Move && File.Exists(source); // 다른 드라이브에서는 원본을 못 지워도 성공으로 끝난다
+                if (mode == TransferMode.Move && File.Exists(source)) warning = WarnSourceLeft; // 다른 드라이브에서는 원본을 못 지워도 성공으로 끝난다
             }
-            return new TransferResult(source, dest, true, sourceLeft ? WarnSourceLeft : "");
+            return new TransferResult(source, dest, true, warning);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
@@ -190,12 +191,15 @@ public static class FolderOps
         FileMove(source, dest); // 드라이브가 달라도 .NET이 복사 후 삭제한다
     }
 
-    /// <summary>복사 후 원본을 다 지우지 못했으면 true (파일은 대상에 모두 있다).</summary>
-    static bool MoveOrCopyDirectory(string source, string dest, TransferMode mode)
+    /// <summary>이동 결과에 남은 원본이 있다는 경고인가.</summary>
+    public static bool IsSourceLeft(string error) => error == WarnSourceLeft || error.StartsWith(WarnSourceChanged, StringComparison.Ordinal);
+
+    /// <summary>복사 후 원본을 다 지우지 못했으면 그 경고를 돌려준다 (파일은 대상에 모두 있다). 문제가 없으면 빈 문자열.</summary>
+    static string MoveOrCopyDirectory(string source, string dest, TransferMode mode)
     {
         if (mode == TransferMode.Move)
         {
-            try { DirectoryMove(source, dest); return false; }
+            try { DirectoryMove(source, dest); return ""; }
             catch (IOException e) when (IsOtherVolume(e, source, dest)) { /* 복사 후 삭제 */ }
         }
 
@@ -211,10 +215,21 @@ public static class FolderOps
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
             throw;
         }
-        if (mode == TransferMode.Copy) return false;
+        if (mode == TransferMode.Copy) return "";
 
-        try { BeforeSourceDelete(source); return !DeleteCopied(copiedFiles, copiedDirs); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }
+        try
+        {
+            BeforeSourceDelete(source);
+            var changed = new List<string>();
+            bool all = DeleteCopied(copiedFiles, copiedDirs, changed);
+            if (changed.Count > 0)
+            {
+                var names = string.Join(", ", changed.Take(3).Select(Path.GetFileName));
+                return $"{WarnSourceChanged}\n{names}{(changed.Count > 3 ? $" 외 {changed.Count - 3}개" : "")}";
+            }
+            return all ? "" : WarnSourceLeft;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return WarnSourceLeft; }
     }
 
     /// <summary>드라이브가 달라서 난 오류인가. 다른 오류는 복사로 넘어가지 않고 그대로 알린다.</summary>
@@ -242,7 +257,7 @@ public static class FolderOps
     }
 
     /// <summary>복사한 것만 원본에서 지운다. 복사하는 동안 새로 들어오거나 고친 파일은 남긴다. 모두 지웠으면 true.</summary>
-    static bool DeleteCopied(List<CopiedFile> files, List<string> dirs)
+    static bool DeleteCopied(List<CopiedFile> files, List<string> dirs, List<string> changed)
     {
         bool all = true;
         foreach (var copied in files)
@@ -250,7 +265,8 @@ public static class FolderOps
             var f = copied.Path;
             try
             {
-                if (Snapshot(f) != copied) { all = false; continue; }
+                if (!File.Exists(f)) continue; // 복사하는 동안 사라졌다
+                if (Snapshot(f) != copied) { changed.Add(f); all = false; continue; }
                 if ((File.GetAttributes(f) & FileAttributes.ReadOnly) != 0) File.SetAttributes(f, FileAttributes.Normal);
                 File.Delete(f);
             }

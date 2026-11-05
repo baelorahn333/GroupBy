@@ -131,10 +131,27 @@ public class ReviewV021Tests : IDisposable
         var r = FolderOps.Transfer(src, Dir("USB"), TransferMode.Move, null);
 
         Assert.True(r.Ok, r.Error);
-        Assert.Equal(FolderOps.WarnSourceLeft, r.Error);
+        Assert.StartsWith(FolderOps.WarnSourceChanged, r.Error); // 남은 원본이 최신이므로 단순 중복처럼 알리면 안 된다
+        Assert.Contains("보고서.docx", r.Error);
         Assert.Equal("복사 뒤에 고친 내용", File.ReadAllText(edited));
         Assert.False(File.Exists(other));
         Assert.Equal("처음", File.ReadAllText(Path.Combine(r.Dest, "보고서.docx")));
+    }
+
+    [Fact]
+    public void CrossDriveMove_FileDeletedDuringCopy_NoFalseWarning()
+    {
+        var src = Dir("옮길 폴더");
+        var gone = Touch(@"옮길 폴더\지워질 파일.txt");
+        Touch(@"옮길 폴더\다른 파일.txt");
+        FolderOps.DirectoryMove = (_, _) => throw NotSameDevice();
+        FolderOps.BeforeSourceDelete = _ => File.Delete(gone);
+
+        var r = FolderOps.Transfer(src, Dir("USB"), TransferMode.Move, null);
+
+        Assert.True(r.Ok);
+        Assert.Equal("", r.Error);
+        Assert.False(Directory.Exists(src));
     }
 
     [Fact]
@@ -239,10 +256,10 @@ public class ReviewV021Tests : IDisposable
     {
         var log = new UndoLog(Path.Combine(_root, "undo.json"));
         var adds = Task.Run(() => { for (int i = 0; i < 150; i++) log.Add(new UndoEntry(@"C:\a\" + i, @"C:\그룹\" + i, DateTime.Now)); });
-        var renames = Task.Run(() => { for (int i = 0; i < 30; i++) { log.RenameFolder(@"C:\그룹", @"C:\그룹"); _ = log.Entries.Count; } });
+        var renames = Task.Run(() => { for (int i = 0; i < 400; i++) { log.RenameFolder(@"C:\그룹", @"C:\그룹"); _ = log.Entries.Count; } });
 
         Task.WaitAll(adds, renames);
 
-        Assert.Equal(150, log.Entries.Count);
+        Assert.Equal(150, log.Entries.Select(e => e.To).Distinct().Count()); // 겹쳐 쓰면 같은 기록이 생기고 다른 기록은 사라진다
     }
 }

@@ -147,7 +147,7 @@ public static class Storage
             {
                 var r = TransferFromDesktop(it.Target, folder);
                 if (!r.Ok) return Shortcut(it, it.Target, folder, makeShortcut, $"이동하지 못해 바로 가기를 만들었습니다. ({r.Error})");
-                if ((!File.Exists(r.Source) && !Directory.Exists(r.Source)) || r.Error == FolderOps.WarnSourceLeft)
+                if ((!File.Exists(r.Source) && !Directory.Exists(r.Source)) || FolderOps.IsSourceLeft(r.Error))
                 {
                     moved[r.Source] = r.Dest;
                     onMoved(new UndoEntry(r.Source, r.Dest, DateTime.Now));

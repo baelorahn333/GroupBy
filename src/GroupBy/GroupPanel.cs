@@ -561,9 +561,7 @@ partial class GroupPanel : ThemedWindow
         if (!r.Ok) return $"폴더 이름을 변경할 수 없습니다. 그룹 이름만 변경했습니다.\n{r.Error}";
         g.FolderPath = r.Dest;
         if (policy == FolderRename.Automatic) g.OwnedFolder = r.Dest;
-        App.Undo.RenameFolder(old, r.Dest);
-        HideToast(); // 알림의 실행 취소는 예전 경로를 기억한다. 최근 이동 기록에서는 계속 되돌릴 수 있다
-        var folderName = Path.GetFileName(r.Dest);
+        App.Undo.RenameFolder(old, r.Dest);        var folderName = Path.GetFileName(r.Dest);
         return folderName == name ? null : $"폴더 이름은 '{folderName}'(으)로 변경했습니다.";
     }
 
