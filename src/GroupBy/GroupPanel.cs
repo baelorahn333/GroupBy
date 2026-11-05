@@ -333,6 +333,11 @@ partial class GroupPanel : ThemedWindow
         void Accept(object s, DragEventArgs e)
         {
             e.Handled = true;
+            if (e.Data.GetDataPresent(DragFormat)) // 아이콘을 끄는 중에 화면이 바뀌어도 다른 그룹으로 옮기지 않는다
+            {
+                e.Effects = DragDropEffects.None;
+                return;
+            }
             if (e.Data.GetDataPresent(GroupDragFormat))
             {
                 e.Effects = DragDropEffects.Copy;
@@ -350,6 +355,7 @@ partial class GroupPanel : ThemedWindow
             e.Handled = true;
             tile.Background = Brushes.Transparent;
             NoteDrop();
+            if (e.Data.GetDataPresent(DragFormat)) return;
             if (e.Data.GetDataPresent(GroupDragFormat)) { CommitGroupDrag(); return; }
             DropOnTile(g, e.Data);
         };
@@ -514,6 +520,7 @@ partial class GroupPanel : ThemedWindow
     /// </summary>
     void StartDragOut(Border tile, FrameworkElement stack, FrameworkElement slot, Group g, Item it, int index)
     {
+        if (Ui.Busy != 0) return; // 파일을 옮기는 중에는 끝난 뒤 화면이 다시 그려지므로 끌지 않는다
         var data = new DataObject();
         bool reorder = g.IsFolder && !g.IsDrive; // 저장소 칸은 순서를 기억하지 않는다
         if (!g.IsFolder || reorder) data.SetData(DragFormat, index);

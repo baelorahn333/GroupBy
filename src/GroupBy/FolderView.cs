@@ -123,7 +123,7 @@ partial class GroupPanel
         var seen = Contents(g);
         _drivePoll = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (s, e) =>
         {
-            if (_open != g || !IsVisible || Ui.Busy != 0) return;
+            if (_open != g || !IsVisible || Ui.Busy != 0 || _dragItemTile != null) return;
             if (Contents(g) != seen) ShowGroup(g); // 다시 그리면서 새 내용을 기억한다
         }, Dispatcher);
     }

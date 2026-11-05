@@ -77,6 +77,30 @@ public class ItemOrderTests
     public void DragScroll_ByEdge(double y, int expected) =>
         Assert.Equal(expected, PanelLayout.DragScrollDirection(y, 200));
 
+    [Theory]
+    [InlineData(40, 0)]   // 한 행만 보일 때 가운데에서는 스크롤하지 않아 옆으로 옮길 수 있다
+    [InlineData(25, 0)]
+    [InlineData(56, 0)]
+    [InlineData(5, -1)]
+    [InlineData(76, 1)]
+    public void DragScroll_OneRowViewport_LeavesRoomToReorder(double y, int expected) =>
+        Assert.Equal(expected, PanelLayout.DragScrollDirection(y, 81));
+
+    [Fact]
+    public void Load_CleansEmptyNamesInOrder()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "GroupByTest_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var p = new Paths(dir);
+            File.WriteAllText(p.ConfigFile, "{\"Groups\":[{\"Name\":\"g\",\"Kind\":\"folder\",\"FolderPath\":\"C:\\\\a\",\"ItemOrder\":[null,\"a.txt\",\"\"]}]}");
+            var order = Assert.Single(Store.Load(p).Groups).ItemOrder;
+            Assert.Equal(new[] { "a.txt" }, order);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
     // ───────── 한 줄 최대 아이콘 수 ─────────
     [Theory]
     [InlineData(10, 5, 12, 5)]

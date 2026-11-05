@@ -69,9 +69,10 @@ public record PanelLayout(double InnerWidth, double Gap, double BoxSize, double 
     /// <summary>끄는 동안 스크롤 영역의 위아래 가장자리에 가까우면 그쪽으로 스크롤한다 (-1 위, 1 아래, 0 멈춤).</summary>
     public static int DragScrollDirection(double y, double viewportHeight)
     {
-        const double Edge = 36, Outside = 60; // 가장자리 폭, 벗어나도 인정하는 거리
-        if (y >= -Outside && y < Edge) return -1;
-        if (y > viewportHeight - Edge && y <= viewportHeight + Outside) return 1;
+        const double Outside = 60; // 벗어나도 인정하는 거리
+        double edge = Math.Min(36, viewportHeight / 6); // 한 행만 보일 때도 가운데에서 옆으로 옮길 수 있게
+        if (y >= -Outside && y < edge) return -1;
+        if (y > viewportHeight - edge && y <= viewportHeight + Outside) return 1;
         return 0;
     }
 

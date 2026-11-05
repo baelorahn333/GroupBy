@@ -126,6 +126,7 @@ public static class Store
             foreach (var i in g.Items) NormalizeItem(i);
             g.Name ??= "새 그룹";
             g.FolderPath ??= "";
+            g.ItemOrder = g.ItemOrder?.Where(n => !string.IsNullOrEmpty(n)).ToList();
             if (g.PreviewGrid is not { IsValid: true, IsSingleRow: false, Columns: <= GridSize.MaxPreview, Rows: <= GridSize.MaxPreview }) g.PreviewGrid = null;
             if (string.IsNullOrEmpty(g.Id)) g.Id = Guid.NewGuid().ToString("N");
             if (g.Kind != "list" && g.Kind != "folder") g.Kind = "list";
