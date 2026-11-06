@@ -12,6 +12,7 @@ partial class GroupPanel
 {
     FileSystemWatcher _watcher;
     DispatcherTimer _drivePoll;
+    DispatcherTimer _innerCheck;
     DispatcherTimer _refreshTimer;
     List<string> _pending;  // 옮길지 복사할지 묻는 중인 파일들
     FrameworkElement _confirmCard;
@@ -20,7 +21,15 @@ partial class GroupPanel
 
     void ShowFolder(Group g)
     {
-        var header = Header(g.Name, ShowHome, "그룹 목록", g.IsDrive ? null : () => Rename(g));
+        if (g.IsInner && !Directory.Exists(g.FolderPath))
+        {
+            MoveTo(g, g.Parent);
+            if (!_atHome) ShowToast("폴더가 이동되었거나 삭제되었습니다.", null, null); // 저장소가 빠져 목록으로 갔으면 그 알림을 남긴다
+            return;
+        }
+
+        var header = g.IsInner ? Header(g.Name, () => MoveTo(g, g.Parent), "한 단계 위로") // 그룹 이름은 그룹 첫 화면에서만 바꾼다
+            : Header(g.Name, ShowHome, "그룹 목록", g.IsDrive ? null : () => Rename(g));
         var openBtn = Ui.Button(Ui.Glyph(Ui.GlyphFolder, 16, 1.6), 36, 36, 10, () => OpenFolder(g), "폴더 열기");
         openBtn.Margin = new Thickness(0, -6, 0, -6);
         DockPanel.SetDock(openBtn, Dock.Right);
@@ -83,6 +92,33 @@ partial class GroupPanel
         Watch(g);
     }
 
+    /// <summary>폴더 아이콘을 같은 패널에서 연다. 못 읽는 폴더는 빈 폴더처럼 보이지 않게 알린다.</summary>
+    void OpenInner(Group g, Item it)
+    {
+        if (!FolderOps.CanRead(it.Target))
+        {
+            Dlg.Info($"'{it.Name}' 폴더를 열 수 없습니다. 권한이 없거나 사용할 수 없는 폴더입니다.");
+            return;
+        }
+        MoveTo(g, g.Inner(it.Target));
+    }
+
+    /// <summary>같은 그룹 안에서 화면을 옮긴다. 크게 보기는 유지하고, 다른 폴더에 묻던 이동·복사는 취소한다.</summary>
+    void MoveTo(Group from, Group to)
+    {
+        if (_expandedGroup == from) _expandedGroup = to;
+        _pending = null;
+        RefreshFooter();
+        ShowGroup(to);
+    }
+
+    /// <summary>뒤로 가기: 안쪽 폴더면 한 단계 위로, 아니면 그룹 목록으로.</summary>
+    void GoBack()
+    {
+        if (_open is { IsInner: true } g) MoveTo(g, g.Parent);
+        else ShowHome();
+    }
+
     static void OpenFolder(Group g)
     {
         if (g.IsDrive) { OpenDriveInExplorer(g.FolderPath); return; }
@@ -96,6 +132,11 @@ partial class GroupPanel
         if (g.IsDrive || ExternalDrives.IsOnExternal(g.FolderPath, App.Drives)) { PollDrive(g); return; }
         if (_watcher != null && _watcher.Path == g.FolderPath) return;
         StopWatching();
+        // 보고 있는 폴더 자체가 옮겨지거나 지워지면 감시로는 알 수 없다. 저장소는 PollDrive가 알아챈다
+        if (g.IsInner) _innerCheck = new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (s, e) =>
+        {
+            if (_open is { IsInner: true } now && IsVisible && Ui.Busy == 0 && !Directory.Exists(now.FolderPath)) ShowGroup(now);
+        }, Dispatcher);
         try
         {
             _watcher = new FileSystemWatcher(g.FolderPath)
@@ -132,6 +173,8 @@ partial class GroupPanel
     {
         _drivePoll?.Stop();
         _drivePoll = null;
+        _innerCheck?.Stop();
+        _innerCheck = null;
         _watcher?.Dispose();
         _watcher = null;
         _refreshTimer?.Stop();
@@ -197,7 +240,7 @@ partial class GroupPanel
             }
             ReportFailures(failed);
             if (toTransfer.Count == 0) return;
-            if (g.MoveWithoutAsking && !mustAsk) { RunTransfer(g, toTransfer, TransferMode.Move); return; }
+            if (g.Root.MoveWithoutAsking && !mustAsk) { RunTransfer(g, toTransfer, TransferMode.Move); return; }
             _pending = toTransfer;
             ShowGroup(g);
             return;
@@ -240,7 +283,7 @@ partial class GroupPanel
             _pending = null;
             if (always.IsChecked == true && mode == TransferMode.Move)
             {
-                g.MoveWithoutAsking = true;
+                g.Root.MoveWithoutAsking = true; // 안쪽 폴더 화면은 저장되지 않으므로 그룹에 기록한다
                 App.Save();
             }
             RunTransfer(g, list, mode);

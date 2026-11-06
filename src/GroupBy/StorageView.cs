@@ -11,8 +11,8 @@ partial class GroupPanel
     /// <summary>폴더를 옮기는 중인 그룹이면 알리고 true. 그동안 파일을 넣거나 지우지 않게 한다.</summary>
     static bool IsMoving(Group g)
     {
-        if (!_moving.Contains(g)) return false;
-        Dlg.Info($"'{g.Name}' 폴더를 옮기는 중입니다. 완료된 후 다시 시도하십시오.");
+        if (!_moving.Contains(g.Root)) return false;
+        Dlg.Info($"'{g.Root.Name}' 폴더를 옮기는 중입니다. 완료된 후 다시 시도하십시오.");
         return true;
     }
 

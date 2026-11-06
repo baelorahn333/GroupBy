@@ -95,7 +95,7 @@ partial class GroupPanel : ThemedWindow
         Deactivated += (s, e) => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CloseIfLeft));
         KeyDown += (s, e) =>
         {
-            if (e.Key == Key.Escape && Ui.Busy == 0) { if (_atHome) Close(); else ShowHome(); } // 파일을 옮기는 중에는 닫지 않는다
+            if (e.Key == Key.Escape && Ui.Busy == 0) { if (_atHome) Close(); else GoBack(); } // 파일을 옮기는 중에는 닫지 않는다
         };
         Closed += (s, e) =>
         {
@@ -490,7 +490,7 @@ partial class GroupPanel : ThemedWindow
                 MoveItem(g, (int)e.Data.GetData(DragFormat), index);
             };
         }
-        else if (!g.IsDrive)
+        else if (!g.IsDrive && !g.IsInner)
         {
             // 패널 안에서 끌면 순서를 바꾼다. 밖에서 끌어온 파일은 패널이 처리한다
             tile.AllowDrop = true;
@@ -522,7 +522,7 @@ partial class GroupPanel : ThemedWindow
     {
         if (Ui.Busy != 0) return; // 파일을 옮기는 중에는 끝난 뒤 화면이 다시 그려지므로 끌지 않는다
         var data = new DataObject();
-        bool reorder = g.IsFolder && !g.IsDrive; // 저장소 칸은 순서를 기억하지 않는다
+        bool reorder = g.IsFolder && !g.IsDrive && !g.IsInner; // 저장소 칸과 안쪽 폴더는 순서를 기억하지 않는다
         if (!g.IsFolder || reorder) data.SetData(DragFormat, index);
         var path = DragOutPath(it);
         if (path != null)
@@ -600,6 +600,7 @@ partial class GroupPanel : ThemedWindow
             else if (Dlg.Confirm("원본 없음", $"'{it.Name}'의 원본이 이동되었거나 삭제되었습니다.\n다시 연결하시겠습니까?", "다시 연결")) Reconnect(g, it);
             return;
         }
+        if (g.IsFolder && it.Kind == "folder") { OpenInner(g, it); return; }
         Close();
         Launcher.Launch(it);
     }
@@ -697,7 +698,7 @@ partial class GroupPanel : ThemedWindow
         var menu = new List<Mi>
         {
             Mi.Of("열기", () => Open(g, it)),
-            Mi.Of("파일 위치 열기", () => Launcher.OpenLocation(it), enabled: it.Kind != "url" || it.SourceFile != null),
+            Mi.Of(g.IsFolder && it.Kind == "folder" ? "탐색기에서 열기" : "파일 위치 열기", () => Launcher.OpenLocation(it), enabled: it.Kind != "url" || it.SourceFile != null),
         };
         if (g.IsFolder)
         {

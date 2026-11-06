@@ -147,16 +147,29 @@ partial class GroupPanel
         row.Children.Add(text);
 
         var tile = Ui.Button(row, double.NaN, SearchRowHeight, 8, null, hit.Path ?? it.Target); // 폭은 패널에 맞춘다
-        Ui.OnDoubleClick(tile, () => Open(g, it));
+        Ui.OnDoubleClick(tile, () => OpenHit(g, it));
         tile.MouseRightButtonUp += (s, e) =>
         {
             e.Handled = true;
             PopupMenu.ShowAt(MouseDip(), new List<Mi>
             {
-                Mi.Of("열기", () => Open(g, it)),
+                Mi.Of("열기", () => OpenHit(g, it)),
                 Mi.Of("파일 위치 열기", () => Launcher.OpenLocation(it), enabled: it.Kind != "url" || it.SourceFile != null),
             });
         };
         return tile;
+    }
+
+    /// <summary>검색 결과 열기. 결과의 폴더는 그룹 바로 아래가 아닐 수 있어, 사이 폴더를 이어서 그룹 안에서 연다.</summary>
+    void OpenHit(Group g, Item it)
+    {
+        if (g.IsFolder && it.Kind == "folder" && Launcher.Exists(it) && Path.GetDirectoryName(it.Target.TrimEnd('\\')) is { } parent
+            && g.InnerAt(parent) is { } view)
+        {
+            _expandedGroup = null;
+            OpenInner(view, it);
+            return;
+        }
+        Open(g, it);
     }
 }

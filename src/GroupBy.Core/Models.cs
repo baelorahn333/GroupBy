@@ -42,6 +42,32 @@ public class Group
     public bool IsDrive => DriveId != null;
 
     public bool IsFolder => Kind == "folder";
+
+    /// <summary>그룹 안쪽 폴더를 보는 임시 화면이면 한 단계 위 (저장하지 않는다)</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Group? Parent { get; private set; }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsInner => Parent != null;
+
+    /// <summary>안쪽 폴더 화면이면 그 폴더가 속한 그룹, 아니면 자신</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Group Root => Parent?.Root ?? this;
+
+    /// <summary>이 폴더 안의 폴더를 보는 임시 화면. 설정의 그룹 목록에 넣지 않는다. 아이콘 순서는 파일 이름만 저장하므로 물려주지 않는다.</summary>
+    public Group Inner(string path) =>
+        new() { Id = Id, Name = Path.GetFileName(path.TrimEnd('\\')), Kind = "folder", FolderPath = path, DriveId = DriveId, Parent = this };
+
+    /// <summary>검색 결과처럼 몇 단계 안쪽 폴더를 바로 열 때: 뒤로 가기가 한 단계씩 올라가도록 사이 폴더를 이어 둔다. 이 폴더 밖이면 null.</summary>
+    public Group? InnerAt(string path)
+    {
+        var rel = Path.GetRelativePath(FolderPath, path).TrimEnd('\\');
+        if (rel == ".") return this;
+        if (Path.IsPathRooted(rel) || rel == ".." || rel.StartsWith("..\\")) return null;
+        var view = this;
+        foreach (var part in rel.Split('\\')) view = view.Inner(Path.Combine(view.FolderPath, part));
+        return view;
+    }
 }
 
 public class Config
