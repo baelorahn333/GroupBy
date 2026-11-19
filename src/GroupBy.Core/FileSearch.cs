@@ -10,7 +10,8 @@ public static class FileSearch
 {
     public const int MaxHits = 100;
 
-    static readonly EnumerationOptions Listing = new()
+    /// <summary>그룹 안을 읽는 방식 (검색과 "폴더로 이동" 목록이 같이 쓴다)</summary>
+    internal static readonly EnumerationOptions Listing = new()
     {
         IgnoreInaccessible = true, // 권한이 없는 폴더는 건너뛴다
         AttributesToSkip = FileAttributes.Hidden | FileAttributes.System,
@@ -121,7 +122,7 @@ public static class FileSearch
     }
 
     /// <summary>바로 가기 연결(정션·심볼릭 링크)은 들어가지 않는다. 자기 자신을 가리키면 끝나지 않기 때문이다.</summary>
-    static bool IsLink(string dir)
+    internal static bool IsLink(string dir)
     {
         try { return new DirectoryInfo(dir).LinkTarget != null; }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return true; }

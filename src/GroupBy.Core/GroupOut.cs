@@ -18,6 +18,11 @@ public static class GroupOut
     }
 
     /// <summary>이 그룹 폴더 안에 저장소나 다른 그룹 폴더가 있는가 (옮기면 함께 끊어진다)</summary>
+    /// <summary>folder가 저장소이거나 그룹 폴더이거나 그런 폴더를 품고 있는가. 옮기면 그 그룹이 끊어진다.</summary>
+    public static bool HoldsGroups(Config cfg, string folder) =>
+        (cfg.StoragePath.Length > 0 && Storage.IsSameOrInside(cfg.StoragePath, folder))
+        || cfg.Groups.Any(o => o.IsFolder && o.FolderPath.Length > 0 && Storage.IsSameOrInside(o.FolderPath, folder));
+
     public static bool ContainsOthers(Config cfg, Group g) =>
         (cfg.StoragePath.Length > 0 && Storage.IsSameOrInside(cfg.StoragePath, g.FolderPath))
         || cfg.Groups.Any(o => o != g && o.IsFolder && Storage.IsSameOrInside(o.FolderPath, g.FolderPath));

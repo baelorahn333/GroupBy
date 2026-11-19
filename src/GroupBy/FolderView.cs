@@ -12,15 +12,26 @@ partial class GroupPanel
 {
     FileSystemWatcher _watcher;
     DispatcherTimer _drivePoll;
+    DispatcherTimer _goneCheck;
+    bool _checkingGone;
     DispatcherTimer _refreshTimer;
     List<string> _pending;  // 옮길지 복사할지 묻는 중인 파일들
+    Group _pendingTarget;   // 그 파일들을 넣을 폴더 (폴더 아이콘에 놓았으면 지금 화면의 안쪽 폴더)
     FrameworkElement _confirmCard;
     Border _toast;
     DispatcherTimer _toastTimer;
 
     void ShowFolder(Group g)
     {
-        var header = Header(g.Name, ShowHome, "그룹 목록", g.IsDrive ? null : () => Rename(g));
+        if (g.IsInner && !Directory.Exists(g.FolderPath))
+        {
+            MoveTo(g, g.Parent);
+            if (!_atHome) ShowToast("폴더가 이동되었거나 삭제되었습니다.", null, null); // 저장소가 빠져 목록으로 갔으면 그 알림을 남긴다
+            return;
+        }
+
+        var header = g.IsInner ? Header(g.Name, () => MoveTo(g, g.Parent), "한 단계 위로") // 그룹 이름은 그룹 첫 화면에서만 바꾼다
+            : Header(g.Name, ShowHome, "그룹 목록", g.IsDrive ? null : () => Rename(g));
         var openBtn = Ui.Button(Ui.Glyph(Ui.GlyphFolder, 16, 1.6), 36, 36, 10, () => OpenFolder(g), "폴더 열기");
         openBtn.Margin = new Thickness(0, -6, 0, -6);
         DockPanel.SetDock(openBtn, Dock.Right);
@@ -66,7 +77,8 @@ partial class GroupPanel
         SizeForItems(items.Count);
         if (items.Count == 0)
         {
-            var empty = Ui.Label("파일을 여기로 끌어다 놓으십시오.", 13, Ui.SubText);
+            // 목록은 못 읽어도 빈 목록이 되므로, 빈 폴더처럼 보이지 않게 구분한다
+            var empty = Ui.Label(FolderOps.CanRead(g.FolderPath) ? "파일을 여기로 끌어다 놓으십시오." : "폴더 내용을 읽을 수 없습니다. 권한이 없거나 사용할 수 없는 폴더입니다.", 13, Ui.SubText);
             empty.TextWrapping = TextWrapping.Wrap;
             empty.TextTrimming = TextTrimming.None;
             empty.TextAlignment = TextAlignment.Center;
@@ -83,6 +95,33 @@ partial class GroupPanel
         Watch(g);
     }
 
+    /// <summary>폴더 아이콘을 같은 패널에서 연다. 못 읽는 폴더는 빈 폴더처럼 보이지 않게 알린다.</summary>
+    void OpenInner(Group g, Item it)
+    {
+        if (!FolderOps.CanRead(it.Target))
+        {
+            Dlg.Info($"'{it.Name}' 폴더를 열 수 없습니다. 권한이 없거나 사용할 수 없는 폴더입니다.");
+            return;
+        }
+        MoveTo(g, g.Inner(it.Target));
+    }
+
+    /// <summary>같은 그룹 안에서 화면을 옮긴다. 크게 보기는 유지하고, 다른 폴더에 묻던 이동·복사는 취소한다.</summary>
+    void MoveTo(Group from, Group to)
+    {
+        if (_expandedGroup == from) _expandedGroup = to;
+        _pending = null;
+        RefreshFooter();
+        ShowGroup(to);
+    }
+
+    /// <summary>뒤로 가기: 안쪽 폴더면 한 단계 위로, 아니면 그룹 목록으로.</summary>
+    void GoBack()
+    {
+        if (_open is { IsInner: true } g) MoveTo(g, g.Parent);
+        else ShowHome();
+    }
+
     static void OpenFolder(Group g)
     {
         if (g.IsDrive) { OpenDriveInExplorer(g.FolderPath); return; }
@@ -93,8 +132,28 @@ partial class GroupPanel
     // ───────── 폴더 감시 ─────────
     void Watch(Group g)
     {
-        if (g.IsDrive || ExternalDrives.IsOnExternal(g.FolderPath, App.Drives)) { PollDrive(g); return; }
-        if (_watcher != null && _watcher.Path == g.FolderPath) return;
+        if (g.IsDrive || ExternalDrives.IsOnExternal(g.FolderPath, App.Drives)) PollDrive(g);
+        else if (_watcher == null || _watcher.Path != g.FolderPath) StartWatcher(g);
+        _goneCheck ??= new DispatcherTimer(TimeSpan.FromSeconds(2), DispatcherPriority.Background, (s, e) => CheckGone(), Dispatcher);
+    }
+
+    /// <summary>
+    /// 보고 있는 폴더 자체가 옮겨지거나 지워지면 감시로도, 빈 폴더를 읽는 것으로도 알 수 없다.
+    /// 네트워크 폴더에서 기다리느라 화면이 멈추지 않게 뒤에서 확인한다.
+    /// </summary>
+    async void CheckGone()
+    {
+        if (_checkingGone || _open is not { IsFolder: true } now || !IsVisible || Ui.Busy != 0) return;
+        _checkingGone = true;
+        var path = now.FolderPath;
+        bool exists;
+        try { exists = await Task.Run(() => Directory.Exists(path)); }
+        finally { _checkingGone = false; }
+        if (!exists && !_closed && _open == now && Ui.Busy == 0) ShowGroup(now); // 안쪽 폴더는 한 단계 위로, 그룹은 다시 연결 화면으로
+    }
+
+    void StartWatcher(Group g)
+    {
         StopWatching();
         try
         {
@@ -132,6 +191,8 @@ partial class GroupPanel
     {
         _drivePoll?.Stop();
         _drivePoll = null;
+        _goneCheck?.Stop();
+        _goneCheck = null;
         _watcher?.Dispose();
         _watcher = null;
         _refreshTimer?.Stop();
@@ -150,15 +211,16 @@ partial class GroupPanel
     }
 
     // ───────── 파일 넣기 ─────────
-    void DropOnFolder(Group g, IDataObject data)
+    /// <summary>g 폴더에 넣는다. view는 이동·복사를 물을 화면이다(폴더 아이콘에 놓았으면 지금 화면, 없으면 g).</summary>
+    void DropOnFolder(Group g, IDataObject data, Group view = null)
     {
         // 놓기 처리 안에서 오래 걸리면 끌어온 탐색기 창까지 멈추므로, 내용만 꺼내고 바로 끝낸다
         var paths = DroppedPaths(data);
         var sites = paths.Length == 0 ? Launcher.FromDrop(data).Where(i => i.Kind == "url").ToList() : new List<Item>();
-        Dispatcher.BeginInvoke(new Action(() => HandleFolderDrop(g, paths, sites)));
+        Dispatcher.BeginInvoke(new Action(() => HandleFolderDrop(g, paths, sites, view)));
     }
 
-    void HandleFolderDrop(Group g, string[] paths, List<Item> sites)
+    void HandleFolderDrop(Group g, string[] paths, List<Item> sites, Group view = null)
     {
         if (!Directory.Exists(g.FolderPath) || IsMoving(g)) return;
 
@@ -197,19 +259,24 @@ partial class GroupPanel
             }
             ReportFailures(failed);
             if (toTransfer.Count == 0) return;
-            if (g.MoveWithoutAsking && !mustAsk) { RunTransfer(g, toTransfer, TransferMode.Move); return; }
+            if (g.Root.MoveWithoutAsking && !mustAsk) { RunTransfer(g, toTransfer, TransferMode.Move); return; }
             _pending = toTransfer;
-            ShowGroup(g);
+            _pendingTarget = g;
+            _confirmCard = null; // 묻던 카드가 있으면 새 내용으로 바꾼다
+            ShowGroup(view ?? g);
             return;
         }
 
         // 브라우저에서 끌어온 주소는 .url 파일로
+        int added = 0;
         foreach (var it in sites)
         {
             var name = FolderOps.UniqueName(g.FolderPath, Exporter.SafeName(it.Name) + ".url");
-            try { File.WriteAllText(Path.Combine(g.FolderPath, name), $"[InternetShortcut]\r\nURL={it.Target}\r\n"); }
+            try { File.WriteAllText(Path.Combine(g.FolderPath, name), $"[InternetShortcut]\r\nURL={it.Target}\r\n"); added++; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ReportFailures(new() { $"{name}: {e.Message}" }); }
         }
+        // 폴더 아이콘에 놓았으면 지금 화면은 그대로이므로 들어간 곳을 알린다
+        if (added > 0 && view != null && view != g) ShowToast($"사이트를 '{g.Name}' 폴더에 추가했습니다.", null, null);
     }
 
     FrameworkElement ConfirmCard(Group g)
@@ -240,7 +307,7 @@ partial class GroupPanel
             _pending = null;
             if (always.IsChecked == true && mode == TransferMode.Move)
             {
-                g.MoveWithoutAsking = true;
+                g.Root.MoveWithoutAsking = true; // 안쪽 폴더 화면은 저장되지 않으므로 그룹에 기록한다
                 App.Save();
             }
             RunTransfer(g, list, mode);
@@ -423,7 +490,7 @@ partial class GroupPanel
     {
         _footer.Children.Clear();
         if (_pending == null) _confirmCard = null;
-        else if (_open is { IsFolder: true } g) _footer.Children.Add(_confirmCard ??= ConfirmCard(g));
+        else if (_open is { IsFolder: true } g) _footer.Children.Add(_confirmCard ??= ConfirmCard(_pendingTarget ?? g));
         if (_toast != null) _footer.Children.Add(_toast);
         _footer.Visibility = _footer.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }

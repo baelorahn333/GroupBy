@@ -158,6 +158,18 @@ public static class FolderOps
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return Array.Empty<string>(); }
     }
 
+    /// <summary>폴더 내용을 읽을 수 있는가. List는 못 읽으면 빈 목록을 돌려주므로 빈 폴더와 구분할 때 쓴다.</summary>
+    public static bool CanRead(string folder)
+    {
+        try
+        {
+            using var entries = Directory.EnumerateFileSystemEntries(folder).GetEnumerator();
+            entries.MoveNext();
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
     public static TransferResult TransferAs(string source, string destFolder, string desiredName, TransferMode mode)
     {
         bool isDir = Directory.Exists(source);
