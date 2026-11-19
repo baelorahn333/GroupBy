@@ -163,11 +163,11 @@ partial class GroupPanel
     /// <summary>검색 결과 열기. 결과의 폴더는 그룹 바로 아래가 아닐 수 있어, 사이 폴더를 이어서 그룹 안에서 연다.</summary>
     void OpenHit(Group g, Item it)
     {
-        if (g.IsFolder && it.Kind == "folder" && Launcher.Exists(it) && Path.GetDirectoryName(it.Target.TrimEnd('\\')) is { } parent
-            && g.InnerAt(parent) is { } view)
+        if (g.IsFolder && it.Kind == "folder" && Launcher.Exists(it))
         {
-            _expandedGroup = null;
-            OpenInner(view, it);
+            if (Path.GetDirectoryName(it.Target.TrimEnd('\\')) is { } parent && g.InnerAt(parent) is { } view) { OpenInner(view, it); return; }
+            Close(); // 그룹 안의 경로로 이어지지 않으면 뒤로 가기가 어긋나므로 탐색기로 연다
+            Launcher.Launch(it);
             return;
         }
         Open(g, it);

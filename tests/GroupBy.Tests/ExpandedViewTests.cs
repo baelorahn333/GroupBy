@@ -2,53 +2,52 @@ using Xunit;
 
 namespace GroupBy.Tests;
 
-/// <summary>크게 보기: 그룹의 아이콘이 한눈에 다 보이는 배열을 고른다.</summary>
+/// <summary>크게 보기: 아이콘 수와 상관없이 화면의 3/4 크기로 열고, 이름이 세 줄까지 보이는 큰 칸을 쓴다.</summary>
 public class ExpandedViewTests
 {
-    const double ScreenW = 1536, AvailH = 700;
+    const double ScreenW = 1536, ScreenH = 816, Chrome = 90;
+
+    [Fact]
+    public void Window_IsAboutThreeQuartersOfTheScreen()
+    {
+        var (cols, rows) = PanelLayout.ExpandedGrid(ScreenW, ScreenH, Chrome);
+        double width = PanelLayout.ExpandedWidth(cols);
+        double height = rows * PanelLayout.ExpandedItemHeight + Chrome;
+
+        Assert.InRange(width, ScreenW * 0.75 - PanelLayout.ExpandedItemWidth, ScreenW * 0.75 + PanelLayout.ItemOverhang * 2);
+        Assert.InRange(height, ScreenH * 0.75 - PanelLayout.ExpandedItemHeight, ScreenH * 0.75);
+    }
+
+    [Fact]
+    public void WideScreen_ShowsMoreColumnsThanTheNormalView() =>
+        Assert.True(PanelLayout.ExpandedGrid(ScreenW, ScreenH, Chrome).Columns > 4);
+
+    [Fact]
+    public void Cells_AreBiggerThanNormal_SoNamesFit()
+    {
+        Assert.True(PanelLayout.ExpandedItemWidth > PanelLayout.Default.ItemWidth);
+        Assert.True(PanelLayout.ExpandedItemHeight > PanelLayout.Default.ItemHeight);
+    }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(4)]
-    [InlineData(10)]
-    [InlineData(50)]
-    [InlineData(100)]
-    [InlineData(150)]
-    public void AllItems_FitOnScreen_WithoutScrolling(int count)
+    [InlineData(10, false)]
+    [InlineData(30, true)]
+    [InlineData(50, true)]
+    [InlineData(70, false)]
+    public void DropOnFolder_CenterPutsInside_EdgesReorder(double x, bool inside) =>
+        Assert.Equal(inside, PanelLayout.IsDropCenter(x, 80));
+
+    [Fact]
+    public void TinyScreen_StillAtLeastOneCell()
     {
-        var (cols, rows) = PanelLayout.ExpandedGrid(count, ScreenW, AvailH);
-        Assert.True(cols * rows >= count);
-        Assert.True(PanelLayout.ItemsWidth(cols) + PanelLayout.ScreenMargin * 2 <= ScreenW);
-        Assert.True(rows * PanelLayout.Default.ItemHeight <= AvailH);
+        Assert.Equal((1, 1), PanelLayout.ExpandedGrid(100, 100, Chrome));
     }
 
     [Fact]
-    public void Window_IsWiderThanTall_LikeTheScreen()
+    public void FitsInsideTheScreen()
     {
-        var (cols, rows) = PanelLayout.ExpandedGrid(50, ScreenW, AvailH);
-        Assert.True(PanelLayout.ItemsWidth(cols) > rows * PanelLayout.Default.ItemHeight);
-    }
-
-    [Fact]
-    public void FewItems_NoEmptyColumns() =>
-        Assert.Equal((3, 1), PanelLayout.ExpandedGrid(3, ScreenW, AvailH));
-
-    [Fact]
-    public void NoItems_StillValid() =>
-        Assert.Equal((1, 1), PanelLayout.ExpandedGrid(0, ScreenW, AvailH));
-
-    [Fact]
-    public void TooManyForScreen_UsesWidestWindow_RowsOverflowToScroll()
-    {
-        var (cols, rows) = PanelLayout.ExpandedGrid(1000, ScreenW, AvailH);
-        Assert.Equal(PanelLayout.MaxItemColumns(ScreenW), cols);
-        Assert.True(cols * rows >= 1000);
-    }
-
-    [Fact]
-    public void SmallScreen_StillFitsWidth()
-    {
-        var (cols, _) = PanelLayout.ExpandedGrid(50, 400, 300);
-        Assert.True(PanelLayout.ItemsWidth(cols) + PanelLayout.ScreenMargin * 2 <= 400);
+        var (cols, rows) = PanelLayout.ExpandedGrid(400, 300, Chrome);
+        Assert.True(PanelLayout.ExpandedWidth(cols) <= 400);
+        Assert.True(rows * PanelLayout.ExpandedItemHeight + Chrome <= 300 || rows == 1);
     }
 }

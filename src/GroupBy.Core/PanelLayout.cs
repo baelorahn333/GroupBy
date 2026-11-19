@@ -43,20 +43,31 @@ public record PanelLayout(double InnerWidth, double Gap, double BoxSize, double 
     public static double ItemsViewport(int rows, double maxHeight) =>
         Math.Clamp((int)(maxHeight / Default.ItemHeight), 1, rows) * Default.ItemHeight;
 
+    /// <summary>크게 보기의 칸: 이름이 세 줄까지 보이도록 넓고 높다.</summary>
+    public const double ExpandedItemWidth = 128, ExpandedNameLines = 3, ExpandedTopPad = 10;
+    public static double ExpandedItemHeight => ExpandedTopPad + Default.ItemIcon + 6 + 16 * ExpandedNameLines + 12;
+
+    /// <summary>크게 보기 창이 차지할 화면 비율</summary>
+    public const double ExpandedScreenShare = 0.75;
+
+    /// <summary>크게 보기 칸 cols열에 맞는 창 폭</summary>
+    public static double ExpandedWidth(int cols) => Padding * 2 - ItemOverhang * 2 + cols * ExpandedItemWidth;
+
     /// <summary>
-    /// 크게 보기 배열: 아이콘이 한눈에 다 보이고 창이 화면처럼 가로로 긴 모양이 되는 열·행 수.
-    /// 화면에 다 들어가지 않을 만큼 많으면 가장 넓게 펴고 넘치는 행은 스크롤한다.
+    /// 크게 보기 배열: 아이콘 수와 상관없이 화면의 3/4 크기로 연다. 열 수와 보이는 행 수를 돌려준다.
+    /// chromeHeight는 제목 줄·여백처럼 아이콘 밖에 쓰이는 높이다. 넘치는 행은 스크롤한다.
     /// </summary>
-    public static (int Columns, int Rows) ExpandedGrid(int count, double screenWidth, double availableHeight)
+    public static (int Columns, int Rows) ExpandedGrid(double screenWidth, double screenHeight, double chromeHeight)
     {
-        if (count <= 0) return (1, 1);
-        int maxCols = MaxItemColumns(screenWidth);
-        int maxRows = Math.Max(1, (int)(availableHeight / Default.ItemHeight));
-        int cols = (int)Math.Ceiling(Math.Sqrt(count * 1.6 * Default.ItemHeight / Default.ItemWidth));
-        if (Math.Ceiling((double)count / cols) > maxRows) cols = (int)Math.Ceiling((double)count / maxRows);
-        cols = Math.Clamp(cols, 1, Math.Min(count, maxCols));
-        return (cols, (int)Math.Ceiling((double)count / cols));
+        double width = Math.Min(screenWidth * ExpandedScreenShare, screenWidth - ScreenMargin * 2);
+        int cols = Math.Max(1, (int)((width - Padding * 2 + ItemOverhang * 2) / ExpandedItemWidth));
+        double height = Math.Min(screenHeight * ExpandedScreenShare, screenHeight - ScreenMargin * 2) - chromeHeight;
+        int rows = Math.Max(1, (int)(height / ExpandedItemHeight));
+        return (cols, rows);
     }
+
+    /// <summary>끄는 아이콘을 폴더 아이콘의 가운데(폭의 가운데 절반)에 놓으면 넣기, 가장자리면 순서 바꾸기</summary>
+    public static bool IsDropCenter(double x, double width) => width > 0 && x >= width / 4 && x <= width * 3 / 4;
 
     /// <summary>스크롤 위치를 행 단위로 맞춘다. 끝 가까이에서는 끝으로 간다 (마지막 행까지 보이게).</summary>
     public static double SnapToRow(double value, double step, double max)

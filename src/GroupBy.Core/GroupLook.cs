@@ -44,6 +44,20 @@ public static class ItemOrder
         return true;
     }
 
+    /// <summary>from을 target 바로 앞(after면 바로 뒤)으로 옮긴다. 끄는 동안 보이는 세로 막대 자리와 같다. 바뀌지 않으면 false.</summary>
+    public static bool MoveNear(List<string> paths, string from, string target, bool after)
+    {
+        int a = paths.FindIndex(p => string.Equals(p, from, StringComparison.OrdinalIgnoreCase));
+        if (a < 0 || string.Equals(from, target, StringComparison.OrdinalIgnoreCase)) return false;
+        var before = paths.ToList();
+        var moving = paths[a];
+        paths.RemoveAt(a);
+        int b = paths.FindIndex(p => string.Equals(p, target, StringComparison.OrdinalIgnoreCase));
+        if (b < 0) { paths.Insert(a, moving); return false; }
+        paths.Insert(after ? b + 1 : b, moving);
+        return !paths.SequenceEqual(before);
+    }
+
     /// <summary>저장할 파일 이름들. 폴더 이름이 바뀌어도 순서가 유지된다.</summary>
     public static List<string> Names(IEnumerable<string> paths) => paths.Select(p => Path.GetFileName(p)).ToList();
 }

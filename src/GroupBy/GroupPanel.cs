@@ -14,6 +14,7 @@ partial class GroupPanel : ThemedWindow
 {
     const string DragFormat = "groupby-item";
     const string GroupDragFormat = "GroupBy.GroupOrder";
+    const string InsideFormat = "GroupBy.Inside"; // 이 패널의 폴더 그룹에서 끈 항목 (경로)
     const double NarrowestWidth = 250, EmptyWidth = 280; // 제목 줄이 들어갈 폭, 그룹이 없을 때 안내가 들어갈 폭
 
     static GroupPanel _current;
@@ -35,6 +36,8 @@ partial class GroupPanel : ThemedWindow
     const double ExpandedCardHeight = 170; // 이동·복사를 묻는 카드가 보일 자리
     bool _closed;
     int _itemColumns = 4;
+    double _itemWidth, _itemHeight; // 아이콘 칸 크기 (크게 보기에서는 더 크다)
+    bool Expanded => _open != null && _expandedGroup == _open;
     double _rowStep; // 휠 한 칸에 움직일 높이 (0이면 기본 스크롤)
 
     static Config Cfg => App.Cfg;
@@ -110,6 +113,7 @@ partial class GroupPanel : ThemedWindow
             Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(App.TrimMemory));
         };
         DragOver += OnDragOver;
+        DragLeave += (s, e) => HideDropMarks(); // 아이콘 사이를 지날 때도 올라오므로 놓을 자리는 지우지 않는다
         Drop += OnDrop;
         MouseRightButtonUp += (s, e) =>
         {
@@ -415,16 +419,20 @@ partial class GroupPanel : ThemedWindow
     /// <summary>항목 배열에 맞춰 창 폭과 보이는 행 수를 정한다.</summary>
     void SizeForItems(int count)
     {
+        _itemWidth = L.ItemWidth;
+        _itemHeight = L.ItemHeight;
         _rowStep = L.ItemHeight;
-        if (_expandedGroup == _open && _open != null)
+        if (Expanded)
         {
-            // 크게 보기: 제목 줄과 위아래 여백을 뺀 화면 높이 안에서 아이콘이 다 보이게 한다
+            // 크게 보기: 아이콘 수와 상관없이 화면의 3/4 크기로 열고, 이름이 잘리지 않게 칸을 키운다
             var area = SystemParameters.WorkArea;
-            var available = area.Height - PanelLayout.ScreenMargin * 2 - ExpandedChromeHeight - (_pending != null ? ExpandedCardHeight : 0);
-            var (columns, rows) = PanelLayout.ExpandedGrid(count, area.Width, available);
+            var chrome = ExpandedChromeHeight + (_pending != null ? ExpandedCardHeight : 0);
+            var (columns, rows) = PanelLayout.ExpandedGrid(area.Width, area.Height, chrome);
             _itemColumns = columns;
-            SetWidth(Math.Max(NarrowestWidth, PanelLayout.ItemsWidth(columns)));
-            _scroll.MaxHeight = PanelLayout.ItemsViewport(rows, available);
+            _itemWidth = PanelLayout.ExpandedItemWidth;
+            _itemHeight = _rowStep = PanelLayout.ExpandedItemHeight;
+            SetWidth(Math.Max(NarrowestWidth, PanelLayout.ExpandedWidth(columns)));
+            _scroll.MinHeight = _scroll.MaxHeight = rows * _itemHeight; // 아이콘이 적어도 같은 크기로 연다
             return;
         }
         _itemColumns = Cfg.ItemColumnsFor(count, PanelLayout.MaxItemColumns(SystemParameters.WorkArea.Width));
@@ -434,10 +442,15 @@ partial class GroupPanel : ThemedWindow
 
     FrameworkElement ItemGrid(Group g, List<Item> items)
     {
-        var wrap = new WrapPanel { Width = L.ItemWidth * _itemColumns, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-PanelLayout.ItemOverhang, 0, -PanelLayout.ItemOverhang, 0) };
+        var wrap = new WrapPanel { Width = _itemWidth * _itemColumns, HorizontalAlignment = HorizontalAlignment.Left };
         _itemGrid = wrap;
         for (int i = 0; i < items.Count; i++) wrap.Children.Add(ItemTile(g, items[i], i));
-        return wrap;
+        // 끄는 동안 놓을 자리를 아이콘 위에 겹쳐 보여 준다 (마우스는 아래 아이콘이 받는다)
+        _dropLayer = new Canvas { IsHitTestVisible = false };
+        var host = new Grid { HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(-PanelLayout.ItemOverhang, 0, -PanelLayout.ItemOverhang, 0) };
+        host.Children.Add(wrap);
+        host.Children.Add(_dropLayer);
+        return host;
     }
 
     FrameworkElement ItemTile(Group g, Item it, int index)
@@ -448,7 +461,17 @@ partial class GroupPanel : ThemedWindow
         stack.Children.Add(icon);
         var name = Ui.Label(it.Name, 12, Ui.Text);
         name.HorizontalAlignment = HorizontalAlignment.Center;
-        name.MaxWidth = L.ItemWidth - 6;
+        name.MaxWidth = _itemWidth - 6;
+        if (Expanded) // 크게 보기는 이름을 세 줄까지 보여 준다. 이름 길이와 상관없이 아이콘 줄이 맞도록 위에 붙인다
+        {
+            stack.VerticalAlignment = VerticalAlignment.Top;
+            stack.Margin = new Thickness(0, PanelLayout.ExpandedTopPad, 0, 0);
+            name.TextWrapping = TextWrapping.Wrap;
+            name.TextAlignment = TextAlignment.Center;
+            name.LineHeight = 16;
+            name.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+            name.MaxHeight = name.LineHeight * PanelLayout.ExpandedNameLines;
+        }
         stack.Children.Add(name);
 
         // 끄는 동안 아이콘이 있던 자리는 그룹 칸처럼 점선 빈자리로 보인다
@@ -463,7 +486,7 @@ partial class GroupPanel : ThemedWindow
         body.Children.Add(slot);
 
         bool exists = Launcher.Exists(it);
-        var tile = Ui.Button(body, L.ItemWidth, L.ItemHeight, 12, null, exists ? it.Target : "원본을 찾을 수 없습니다.");
+        var tile = Ui.Button(body, _itemWidth, _itemHeight, 12, null, exists ? it.Target : "원본을 찾을 수 없습니다.");
         Ui.OnDoubleClick(tile, () => Open(g, it));
         if (!exists) tile.Opacity = 0.5;
         tile.MouseRightButtonUp += (s, e) => { e.Handled = true; PopupMenu.ShowAt(MouseDip(), ItemMenu(g, it)); };
@@ -490,23 +513,59 @@ partial class GroupPanel : ThemedWindow
                 MoveItem(g, (int)e.Data.GetData(DragFormat), index);
             };
         }
-        else if (!g.IsDrive && !g.IsInner)
+        else
         {
-            // 패널 안에서 끌면 순서를 바꾼다. 밖에서 끌어온 파일은 패널이 처리한다
+            // 폴더 아이콘 위에 놓으면 그 폴더 안으로 넣는다("'이름'에 넣기"가 보인다). 패널 안에서 끈 아이콘은 가운데에 놓을 때만 넣고,
+            // 가장자리는 순서를 바꾼다(세로 막대가 보인다). 그 밖에 밖에서 끌어온 파일은 패널이 지금 폴더로 받는다
             tile.AllowDrop = true;
+            bool reorderable = !g.IsDrive && !g.IsInner;
+            bool isFolder = it.Kind == "folder" && exists;
+            bool IsSelf() => string.Equals(_dragOutPath, it.Target, StringComparison.OrdinalIgnoreCase);
+            bool IntoFolder(DragEventArgs e)
+            {
+                if (!isFolder || IsSelf()) return false;
+                if (!reorderable || !e.Data.GetDataPresent(InsideFormat)) return true;
+                return PanelLayout.IsDropCenter(e.GetPosition(tile).X, tile.ActualWidth);
+            }
             void Over(object s, DragEventArgs e)
             {
-                if (!e.Data.GetDataPresent(DragFormat)) return;
+                if (IntoFolder(e))
+                {
+                    e.Handled = true;
+                    e.Effects = DragDropEffects.Copy;
+                    tile.Background = Ui.Hover;
+                    ShowIntoFolder(tile, it);
+                    return;
+                }
+                if (isFolder) tile.Background = Brushes.Transparent;
+                if (!reorderable || !e.Data.GetDataPresent(DragFormat)) { ClearDropMarks(); return; } // 패널이 지금 폴더로 받는다
                 e.Handled = true;
                 e.Effects = DragDropEffects.Copy;
-                ItemDragOver(tile, it);
+                if (PathOf(it) == _dragItemPath) ClearDropMarks(); // 제자리
+                else ShowInsertBar(tile, it, e.GetPosition(tile).X);
             }
             tile.DragEnter += Over;
             tile.DragOver += Over;
+            tile.DragLeave += (s, e) =>
+            {
+                if (isFolder) tile.Background = Brushes.Transparent;
+                HideDropMarks(); // 다른 아이콘으로 넘어가면 그 아이콘이 다시 보여 준다. 놓을 자리는 빈 곳에 갈 때만 지운다
+            };
             tile.Drop += (s, e) =>
             {
-                if (!e.Data.GetDataPresent(DragFormat)) return;
+                if (isFolder) tile.Background = Brushes.Transparent;
+                if (IntoFolder(e))
+                {
+                    e.Handled = true;
+                    ClearDropMarks();
+                    NoteDrop();
+                    if (e.Data.GetDataPresent(InsideFormat)) _dropIntoFolder = it.Target; // 끌기가 끝난 뒤 옮긴다
+                    else DropOnFolder(g.Inner(it.Target), e.Data, view: g);
+                    return;
+                }
+                if (!reorderable || !e.Data.GetDataPresent(DragFormat)) return;
                 e.Handled = true;
+                HideDropMarks(); // 놓을 자리는 끌기가 끝날 때 저장한다
                 _itemOrderDropped = true;
             };
         }
@@ -527,6 +586,7 @@ partial class GroupPanel : ThemedWindow
         var path = DragOutPath(it);
         if (path != null)
         {
+            if (g.IsFolder) data.SetData(InsideFormat, path); // 이 패널의 폴더 아이콘에 놓으면 그 안으로 옮긴다
             data.SetData(DataFormats.FileDrop, new[] { path });
             data.SetData("Preferred DropEffect", new MemoryStream(BitConverter.GetBytes(1))); // 1 = 복사
         }
@@ -560,13 +620,23 @@ partial class GroupPanel : ThemedWindow
         };
         tile.GiveFeedback += follow;
         tile.QueryContinueDrag += OnQuery;
-        try { DragDrop.DoDragDrop(tile, data, DragDropEffects.Copy); }
+        _dragOutPath = path;
+        _dropIntoFolder = null;
+        try { DragDrop.DoDragDrop(tile, data, DragDropEffects.Copy); } // 다른 프로그램이 원본을 옮겨 가지 못하게 복사만 허락한다
         finally
         {
             tile.GiveFeedback -= follow;
             tile.QueryContinueDrag -= OnQuery;
             if (ghost != null) ghost.IsOpen = false;
+            _dragOutPath = null;
+            if (_dropIntoFolder != null) _itemOrderDropped = false; // 폴더에 넣었으면 끄는 동안 바뀐 순서는 저장하지 않는다
             if (reorder) EndItemDrag(g);
+        }
+        if (_dropIntoFolder is { } folder)
+        {
+            _dropIntoFolder = null;
+            MoveIntoFolder(g, it, folder);
+            return;
         }
         if (droppedOn != IntPtr.Zero) AskDragOut(g, it, path, droppedOn, droppedClass, droppedAt.X, droppedAt.Y);
     }
@@ -703,6 +773,7 @@ partial class GroupPanel : ThemedWindow
         if (g.IsFolder)
         {
             if (it.Kind == "url") menu.Add(Mi.Of("작업 표시줄에 고정...", () => MakePinLink(it), note: "고정용 바로 가기를 만듭니다."));
+            menu.Add(MoveToFolderMenu(g, it));
             menu.Add(Mi.Of("폴더 추가", () => AddFolder(g))); // 아이콘으로 꽉 찬 그룹에서도 쓸 수 있게
             menu.Add(Mi.Line());
             bool external = ExternalDrives.IsOnExternal(it.SourceFile ?? it.Target, App.Drives);
@@ -977,6 +1048,12 @@ partial class GroupPanel : ThemedWindow
     {
         var name = Dlg.Input("폴더 추가: 폴더 이름 입력", "새 폴더");
         if (string.IsNullOrWhiteSpace(name)) return;
+        if (!Directory.Exists(g.FolderPath)) // 없어진 폴더를 새 폴더와 함께 다시 만들지 않는다
+        {
+            Dlg.Info("폴더가 이동되었거나 삭제되었습니다. 새 폴더를 만들지 않았습니다.");
+            if (_open == g) ShowGroup(g);
+            return;
+        }
         try { FolderOps.NewSubfolder(g.FolderPath, name); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { Dlg.Info("폴더를 만들 수 없습니다.\n" + e.Message); return; }
         if (_open == g) ShowGroup(g);
@@ -1030,6 +1107,7 @@ partial class GroupPanel : ThemedWindow
     // ───────── 끌어다 놓기 ─────────
     void OnDragOver(object sender, DragEventArgs e)
     {
+        ClearDropMarks(); // 아이콘이 받지 않은 곳: 막대나 "넣기" 표시가 남지 않게
         bool ok = _open != null || e.Data.GetDataPresent(DragFormat) || e.Data.GetDataPresent(GroupDragFormat)
                || (_atHome && FolderGroups.ContainsFolder(DroppedPaths(e.Data))); // 그룹 칸 밖에 놓은 폴더 → 새 폴더 그룹
         e.Effects = ok ? DragDropEffects.Copy : DragDropEffects.None;
@@ -1072,7 +1150,7 @@ partial class GroupPanel : ThemedWindow
         if (e.Data.GetDataPresent(DragFormat))
         {
             if (_open is { IsFolder: false }) MoveItem(_open, (int)e.Data.GetData(DragFormat), _open.Items.Count);
-            else if (_dragItemTile != null) _itemOrderDropped = true; // 아이콘 사이 빈 곳에 놓아도 지금 자리로 들어간다
+            // 아이콘이 받지 않은 빈 곳에 놓으면 막대가 없으므로 순서는 그대로다
             return;
         }
         if (_atHome) { AddFolderGroups(e.Data); return; }
@@ -1096,6 +1174,7 @@ partial class GroupPanel : ThemedWindow
         _root.Children.Clear();
         _top.Children.Clear();
         SetWidth(PanelLayout.Width);
+        _scroll.MinHeight = 0;
         _scroll.MaxHeight = SystemParameters.PrimaryScreenHeight * 0.75;
         _scroll.ScrollToTop();
         _rowStep = 0;
