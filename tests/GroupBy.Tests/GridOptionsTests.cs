@@ -17,12 +17,13 @@ public class GridOptionsTests
         Assert.Equal(new GridSize(cols, rows), g);
     }
 
-    [Fact]
-    public void Parse_XStaysColumnsThenRows()
-    {
-        Assert.True(GridSize.TryParse("6x2", out var g));
-        Assert.Equal(new GridSize(6, 2), g);
-    }
+    [Theory]
+    [InlineData("6x2")]   // 열x행 형식은 받지 않는다
+    [InlineData("6X2")]
+    [InlineData("6*2")]
+    [InlineData("6×2")]
+    [InlineData("6 2")]
+    public void Parse_OnlyRowsCommaColumns(string text) => Assert.False(GridSize.TryParse(text, out _));
 
     [Theory]
     [InlineData("0,3")]

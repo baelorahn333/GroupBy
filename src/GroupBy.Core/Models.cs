@@ -86,6 +86,8 @@ public class Config
     public List<Group> Groups { get; set; } = new();
     /// <summary>"항상 그룹에 추가"를 켠 외장 저장소의 볼륨 번호</summary>
     public List<string> PinnedDrives { get; set; } = new();
+    /// <summary>사용자가 위 막대로 옮겨 둔 창의 가운데 X(DIP). null이면 작업표시줄 아이콘 위에 연다.</summary>
+    public double? PanelCenterX { get; set; }
 
     /// <summary>그룹 배열이 가로 한 줄일 때 한 줄에 보일 최대 그룹 수. 0이면 화면에 맞춘다.</summary>
     public int GroupSingleRowMax { get; set; }

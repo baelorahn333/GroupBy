@@ -19,6 +19,10 @@ public record PanelLayout(double InnerWidth, double Gap, double BoxSize, double 
 
     /// <summary>창이 화면 양옆 여백(ScreenMargin) 안에 들어가는 최대 열 수</summary>
     public static int MaxGroupColumns(double screenWidth) => Math.Max(1, (int)((screenWidth - ScreenMargin * 2 - Padding * 2 + Default.Gap) / (Default.BoxSize + Default.Gap)));
+    /// <summary>창 왼쪽 위치를 화면 양옆 여백 안으로 맞춘다. 창이 화면보다 넓으면 왼쪽 여백에 붙인다.</summary>
+    public static double ClampLeft(double left, double width, double areaLeft, double areaRight) =>
+        Math.Clamp(left, areaLeft + ScreenMargin, Math.Max(areaLeft + ScreenMargin, areaRight - width - ScreenMargin));
+
     public static int MaxItemColumns(double screenWidth) => Math.Max(1, (int)((screenWidth - ScreenMargin * 2 - Padding * 2 + ItemOverhang * 2) / Default.ItemWidth));
 
     /// <summary>그룹 칸 안 미리보기 아이콘 크기 (2×2가 기본 크기)</summary>

@@ -9,7 +9,7 @@
     <Nullable>disable</Nullable>
     <AssemblyName>GroupBy</AssemblyName>
     <RootNamespace>GroupBy</RootNamespace>
-    <Version>0.6.0</Version>
+    <Version>0.7.0</Version>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <StartupObject>GroupBy.Program</StartupObject>
     <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>

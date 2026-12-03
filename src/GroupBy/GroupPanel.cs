@@ -24,7 +24,7 @@ partial class GroupPanel : ThemedWindow
     DateTime _buttonDownAt = DateTime.MinValue;
     static DateTime _lastClosedAt = DateTime.MinValue;
 
-    readonly double _anchorX; // 패널 가운데로 삼을 X (DIP)
+    double _anchorX; // 패널 가운데로 삼을 X (DIP). 위 손잡이로 옮기면 바뀐다
     readonly StackPanel _root = new();
     readonly StackPanel _top = new();    // 스크롤 밖: 제목 줄
     readonly ScrollViewer _scroll = new();
@@ -39,6 +39,7 @@ partial class GroupPanel : ThemedWindow
     double _itemWidth, _itemHeight; // 아이콘 칸 크기 (크게 보기에서는 더 크다)
     bool Expanded => _open != null && _expandedGroup == _open;
     double _rowStep; // 휠 한 칸에 움직일 높이 (0이면 기본 스크롤)
+    const double MissingOpacity = 0.4; // 폴더가 없어진 그룹 칸
 
     static Config Cfg => App.Cfg;
     static PanelLayout L => PanelLayout.Default;
@@ -53,7 +54,7 @@ partial class GroupPanel : ThemedWindow
         }
         // 작업표시줄을 누르는 순간 패널이 먼저 닫혔다면, 이번 신호는 "닫기"였던 것
         if ((DateTime.Now - _lastClosedAt).TotalMilliseconds < 400) return;
-        _current = new GroupPanel(px * Native.PixelToDip);
+        _current = new GroupPanel(Cfg.PanelCenterX ?? px * Native.PixelToDip); // 옮겨 둔 자리가 있으면 그 자리에 연다
         _current.Show();
         _current.Activate();
     }
@@ -92,7 +93,10 @@ partial class GroupPanel : ThemedWindow
         layout.Children.Add(_top);
         layout.Children.Add(_footer);
         layout.Children.Add(scrollArea);
-        Shell.Child = layout;
+        var frame = new Grid();
+        frame.Children.Add(layout);
+        frame.Children.Add(MakeMoveGrip()); // 위 여백에 겹쳐 놓아 다른 화면 배치는 그대로 둔다
+        Shell.Child = frame;
 
         SizeChanged += (s, e) => Place();
         Deactivated += (s, e) => Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(CloseIfLeft));
@@ -190,7 +194,7 @@ partial class GroupPanel : ThemedWindow
                 return;
             }
         }
-        if (FocusRule.StaysOpenOver(foreground)) return;
+        if (FocusRule.StaysOpenOver(foreground, FocusRule.IsDesktop(foreground) ? Native.DesktopSelectedCount() : 0)) return;
         _leftTimer.Stop();
         Close();
     }
@@ -210,9 +214,71 @@ partial class GroupPanel : ThemedWindow
         var area = SystemParameters.WorkArea;
         double bottom = area.Bottom;
         if (Native.TaskbarRect() is { } tb && tb.Top > 0) bottom = Math.Min(bottom, tb.Top * Native.PixelToDip);
-        double m = PanelLayout.ScreenMargin;
-        Left = Math.Clamp(_anchorX - ActualWidth / 2, area.Left + m, Math.Max(area.Left + m, area.Right - ActualWidth - m));
+        Left = PanelLayout.ClampLeft(_anchorX - ActualWidth / 2, ActualWidth, area.Left, area.Right);
         Top = Math.Max(area.Top + 12, bottom - 12 - ActualHeight);
+    }
+
+    /// <summary>창 위 가운데의 작은 손잡이. 잡고 좌우로 끌면 창이 따라 움직인다(위아래는 그대로).</summary>
+    FrameworkElement MakeMoveGrip()
+    {
+        var pill = new Border
+        {
+            Width = 36, Height = 4, CornerRadius = new CornerRadius(2), Background = Ui.Faint,
+            VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center,
+        };
+        var grip = new Border
+        {
+            Width = 72, Height = PanelLayout.Padding - 2, Background = Brushes.Transparent, Child = pill,
+            VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center,
+            Cursor = Cursors.SizeWE, ToolTip = "좌우로 끌어 창 옮기기",
+        };
+        double startX = 0;
+        grip.MouseEnter += (s, e) => pill.Background = Ui.SubText;
+        grip.MouseLeave += (s, e) => { if (!grip.IsMouseCaptured) pill.Background = Ui.Faint; };
+        grip.MouseLeftButtonDown += (s, e) =>
+        {
+            startX = e.GetPosition(this).X;
+            grip.CaptureMouse();
+            e.Handled = true;
+        };
+        grip.MouseMove += (s, e) =>
+        {
+            if (!grip.IsMouseCaptured) return;
+            // 창이 마우스를 따라 움직이므로 창 안에서의 위치가 처음과 같아지게 옮긴다
+            var area = SystemParameters.WorkArea;
+            Left = PanelLayout.ClampLeft(Left + e.GetPosition(this).X - startX, ActualWidth, area.Left, area.Right);
+            _anchorX = Left + ActualWidth / 2; // 화면이 바뀌어 창 크기가 달라져도 옮긴 자리를 기준으로 둔다
+        };
+        grip.MouseLeftButtonUp += (s, e) =>
+        {
+            if (!grip.IsMouseCaptured) return;
+            grip.ReleaseMouseCapture();
+            e.Handled = true;
+            RememberPlace();
+        };
+        grip.LostMouseCapture += (s, e) =>
+        {
+            if (!grip.IsMouseOver) pill.Background = Ui.Faint;
+            RememberPlace(); // Alt+Tab 등으로 끌기가 끊겨도 옮긴 자리를 남긴다 (같은 자리면 저장하지 않음)
+        };
+        return grip;
+    }
+
+    /// <summary>창을 지금 화면의 가운데로 옮기고 그 자리를 기억한다.</summary>
+    void CenterOnScreen()
+    {
+        var area = SystemParameters.WorkArea;
+        _anchorX = area.Left + area.Width / 2;
+        Left = PanelLayout.ClampLeft(_anchorX - ActualWidth / 2, ActualWidth, area.Left, area.Right);
+        RememberPlace();
+    }
+
+    /// <summary>다음에 열 때도 이 자리에 열리도록 창 가운데 X를 설정에 저장한다.</summary>
+    void RememberPlace()
+    {
+        if (Cfg.PanelCenterX is { } old && Math.Abs(old - _anchorX) < 0.5) return;
+        Cfg.PanelCenterX = _anchorX;
+        App.Save();
     }
 
     // ───────── 그룹 목록 화면 ─────────
@@ -242,7 +308,7 @@ partial class GroupPanel : ThemedWindow
             DockPanel.SetDock(usb, Dock.Right);
             header.Children.Add(usb);
         }
-        header.Children.Add(Ui.Label("GroupBy", 16, Ui.Text, FontWeights.Medium));
+        header.Children.Add(Ui.TitleButton(Ui.Label("GroupBy", 16, Ui.Text, FontWeights.Medium), CenterOnScreen, "화면 가운데로", Cursors.Hand));
         _top.Children.Add(header);
 
         var driveTiles = ExternalDrives.GroupsFor(Cfg, App.Drives);
@@ -296,6 +362,9 @@ partial class GroupPanel : ThemedWindow
         }
         else stack.Children.Add(Ui.TileBox(L.BoxSize, L.BoxSize, Ui.S.TileRadius, minis));
         stack.Children.Add(label);
+        // 탐색기에서 폴더를 지우거나 옮기면 칸을 흐리게 한다. 휴지통에서 복원하면 다시 열 때 원래대로 보인다
+        bool missing = g.IsFolder && !g.IsDrive && !Directory.Exists(g.FolderPath);
+        if (missing) stack.Opacity = MissingOpacity;
 
         // 끄는 동안 칸이 있던 자리는 점선 빈자리로 보인다
         var slot = new System.Windows.Shapes.Rectangle
@@ -308,7 +377,7 @@ partial class GroupPanel : ThemedWindow
         body.Children.Add(stack);
         body.Children.Add(slot);
 
-        var tile = Ui.Button(body, L.BoxSize, L.TileHeight, 0, null, g.IsFolder ? g.FolderPath : null);
+        var tile = Ui.Button(body, L.BoxSize, L.TileHeight, 0, null, missing ? "폴더를 찾을 수 없습니다.\n" + g.FolderPath : g.IsFolder ? g.FolderPath : null);
         Ui.OnDoubleClick(tile, () => ShowGroup(g));
         tile.Margin = new Thickness(0, 0, L.Gap, L.Gap);
         tile.MouseRightButtonUp += (s, e) =>
@@ -774,6 +843,7 @@ partial class GroupPanel : ThemedWindow
         {
             if (it.Kind == "url") menu.Add(Mi.Of("작업 표시줄에 고정...", () => MakePinLink(it), note: "고정용 바로 가기를 만듭니다."));
             menu.Add(MoveToFolderMenu(g, it));
+            if (it.Kind == "folder") menu.Add(Mi.Of("그룹으로 추가", () => AddAsGroup(g, it), note: "폴더는 그대로 두고 그룹 목록에 추가합니다."));
             menu.Add(Mi.Of("폴더 추가", () => AddFolder(g))); // 아이콘으로 꽉 찬 그룹에서도 쓸 수 있게
             menu.Add(Mi.Line());
             bool external = ExternalDrives.IsOnExternal(it.SourceFile ?? it.Target, App.Drives);
@@ -823,6 +893,11 @@ partial class GroupPanel : ThemedWindow
         if (isDir && Launcher.IsProtectedFolder(target))
         {
             Dlg.Info($"'{it.Name}'은(는) 보호된 폴더이므로 삭제할 수 없습니다.");
+            return;
+        }
+        if (isDir && GroupOut.HoldsGroups(Cfg, target))
+        {
+            Dlg.Info($"'{it.Name}'은(는) 그룹으로 추가된 폴더이거나 안에 그룹이 있어 삭제할 수 없습니다. 먼저 그 그룹을 삭제하십시오.");
             return;
         }
         var what = isDir ? "폴더와 그 안의 파일을 모두" : "파일을";
@@ -880,7 +955,7 @@ partial class GroupPanel : ThemedWindow
         menu.Add(Mi.Of("직접 입력...", () =>
         {
             var text = Dlg.Input(title, current.IsSingleRow ? "2,6" : $"{current.Rows},{current.Columns}",
-                "다음 두 형식으로 입력할 수 있습니다.\n• 행,열: 2,6 (2행 6열)\n• 열x행: 6x2 (6열 2행)");
+                "행,열 순서로 쉼표를 넣어 입력하십시오.\n예: 2,6 (2행 6열)");
             if (text == null) return;
             if (GridSize.TryParse(text, out var g) && (maxSize == 0 || (g.Columns <= maxSize && g.Rows <= maxSize))) Set(g);
             else Dlg.Info($"배열을 확인하십시오. 행은 1~{(maxSize > 0 ? maxSize : GridSize.MaxRows)}, 열은 1~{(maxSize > 0 ? maxSize : GridSize.MaxColumns)}까지 입력할 수 있습니다. 예: 2,6 (2행 6열)");
@@ -1079,9 +1154,11 @@ partial class GroupPanel : ThemedWindow
                     + "• 그룹 삭제: 그룹만 삭제되며 폴더와 파일은 유지됩니다.\n"
                     + (external ? "• 폴더 삭제: 폴더와 포함된 파일을 모두 삭제합니다. 외장 저장소이므로 복원하지 못할 수 있습니다."
                                 : "• 폴더 삭제: 폴더와 포함된 파일을 모두 휴지통으로 이동합니다.");
-        bool canDelete = Directory.Exists(g.FolderPath) && !Launcher.IsProtectedFolder(g.FolderPath);
+        bool holdsOthers = GroupOut.ContainsOthers(Cfg, g); // 폴더를 지우면 안의 저장소나 다른 그룹도 사라진다
+        bool canDelete = Directory.Exists(g.FolderPath) && !Launcher.IsProtectedFolder(g.FolderPath) && !holdsOthers;
         if (!canDelete && Directory.Exists(g.FolderPath))
-            warning += "\n\n이 폴더는 보호된 폴더이므로 삭제할 수 없습니다.";
+            warning += holdsOthers ? "\n\n이 폴더 안에 저장소나 다른 그룹이 있어 폴더는 삭제할 수 없습니다."
+                                   : "\n\n이 폴더는 보호된 폴더이므로 삭제할 수 없습니다.";
 
         var options = canDelete ? new[] { "취소", "폴더 삭제", "그룹 삭제" } : new[] { "취소", "그룹 삭제" };
         var pick = Dlg.Choose("그룹 삭제", warning, options);
@@ -1139,6 +1216,26 @@ partial class GroupPanel : ThemedWindow
         if (onDesktop.Count > 0) MoveGroupsToStorage(onDesktop);
     }
 
+    /// <summary>그룹 안 폴더를 그 자리에 둔 채 연결된 폴더 그룹으로 추가한다. 보던 화면은 그대로다.</summary>
+    void AddAsGroup(Group g, Item it)
+    {
+        if (!Directory.Exists(it.Target))
+        {
+            Dlg.Info("폴더가 이동되었거나 삭제되었습니다.");
+            ShowGroup(g);
+            return;
+        }
+        var (added, linked) = FolderGroups.FromPaths(new[] { it.Target }, Cfg.Groups);
+        if (added.Count == 0)
+        {
+            ShowToast(linked.Count > 0 ? $"이미 그룹으로 추가된 폴더입니다: {linked[0]}" : "그룹으로 추가할 수 없습니다.", null, null);
+            return;
+        }
+        Cfg.Groups.AddRange(added);
+        App.Save();
+        ShowToast($"'{added[0].Name}'을(를) 그룹으로 추가했습니다.", null, null);
+    }
+
     void OnDrop(object sender, DragEventArgs e)
     {
         NoteDrop();
@@ -1186,15 +1283,11 @@ partial class GroupPanel : ThemedWindow
         var header = new DockPanel { Height = 24, Margin = new Thickness(0, 0, 0, PanelLayout.Padding) };
         var backBtn = Ui.Button(Ui.Glyph(Ui.GlyphBack, 18, 2), 36, 36, 10, back, backTip);
         backBtn.Margin = new Thickness(-9, -6, 0, -6); // 화살표가 왼쪽 끝과 나란하게
+        Panel.SetZIndex(backBtn, 1); // 제목 바탕이 왼쪽으로 조금 겹치므로, 겹친 곳은 뒤로 단추가 받는다
         header.Children.Add(backBtn);
         var t = Ui.Label(title, 16, Ui.Text, FontWeights.Medium);
-        if (onTitle != null)
-        {
-            t.Cursor = Cursors.IBeam;
-            t.ToolTip = "클릭하여 이름 변경";
-            t.MouseLeftButtonUp += (s, e) => onTitle();
-        }
-        header.Children.Add(t);
+        // 이름을 바꿀 수 있는 제목만 버튼처럼 밝아진다 (안쪽 폴더 제목은 눌러도 아무 일이 없다)
+        header.Children.Add(onTitle != null ? Ui.TitleButton(t, onTitle, "클릭하여 이름 변경", Cursors.IBeam) : t);
         return header;
     }
 
