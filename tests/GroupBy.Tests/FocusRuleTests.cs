@@ -15,6 +15,16 @@ public class FocusRuleTests
         Assert.Equal(expected, FocusRule.StaysOpenOver(windowClass));
 
     [Theory]
+    [InlineData("Progman", 1, true)]        // 바탕화면 아이콘을 누르면 열어 둔다 (끌어오려는 중)
+    [InlineData("WorkerW", 3, true)]
+    [InlineData("Progman", 0, false)]       // 빈 곳을 누르면 선택이 풀려 닫힌다
+    [InlineData("Progman", -1, false)]      // 선택을 알 수 없으면 예전처럼 닫는다
+    [InlineData("CabinetWClass", 0, true)]
+    [InlineData("Chrome_WidgetWin_1", 2, false)] // 바탕화면이 아닌 곳의 선택은 상관없다
+    public void StaysOpenOver_DesktopSelection(string windowClass, int selected, bool expected) =>
+        Assert.Equal(expected, FocusRule.StaysOpenOver(windowClass, selected));
+
+    [Theory]
     [InlineData("CabinetWClass", true)]
     [InlineData("Progman", true)]           // 바탕화면에 끌어다 놓으면 이동·복사를 묻는다
     [InlineData("WorkerW", true)]

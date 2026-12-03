@@ -3,10 +3,10 @@ namespace GroupBy.Tests;
 public class LayoutChoiceTests
 {
     [Theory]
-    [InlineData("3x3", 3, 3)]
-    [InlineData("4*4", 4, 4)]
-    [InlineData("6×2", 6, 2)]
-    [InlineData(" 5 x 1 ", 5, 1)]
+    [InlineData("3,3", 3, 3)]
+    [InlineData("4,4", 4, 4)]
+    [InlineData("2,6", 6, 2)]
+    [InlineData(" 1 , 5 ", 5, 1)]
     public void Parse_Valid(string text, int cols, int rows)
     {
         Assert.True(GridSize.TryParse(text, out var g));
@@ -16,16 +16,18 @@ public class LayoutChoiceTests
     [Theory]
     [InlineData("")]
     [InlineData("abc")]
-    [InlineData("0x3")]
-    [InlineData("3x0")]
-    [InlineData("13x2")]
-    [InlineData("2x31")]
+    [InlineData("3x3")]   // 열x행 형식은 받지 않는다
+    [InlineData("0,3")]
+    [InlineData("3,0")]
+    [InlineData("2,13")]
+    [InlineData("31,2")]
     public void Parse_Invalid(string text) => Assert.False(GridSize.TryParse(text, out _));
 
     [Fact]
     public void ToString_AndSingleRow()
     {
         Assert.Equal("3×3", new GridSize(3, 3).ToString());
+        Assert.Equal("6×2", new GridSize(6, 2).ToString()); // 표시는 예전처럼 열×행
         Assert.Equal("가로 한 줄", GridSize.SingleRow.ToString());
     }
 

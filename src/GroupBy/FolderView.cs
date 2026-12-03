@@ -30,7 +30,7 @@ partial class GroupPanel
             return;
         }
 
-        var header = g.IsInner ? Header(g.Name, () => MoveTo(g, g.Parent), "한 단계 위로") // 그룹 이름은 그룹 첫 화면에서만 바꾼다
+        var header = g.IsInner ? Header(g.Name, () => MoveTo(g, g.Parent), "한 단계 위로", () => RenameInner(g)) // 안쪽은 실제 폴더 이름을 바꾼다
             : Header(g.Name, ShowHome, "그룹 목록", g.IsDrive ? null : () => Rename(g));
         var openBtn = Ui.Button(Ui.Glyph(Ui.GlyphFolder, 16, 1.6), 36, 36, 10, () => OpenFolder(g), "폴더 열기");
         openBtn.Margin = new Thickness(0, -6, 0, -6);
@@ -42,6 +42,10 @@ partial class GroupPanel
         expandBtn.Margin = new Thickness(0, -6, -9, -6);
         DockPanel.SetDock(expandBtn, Dock.Right);
         header.Children.Insert(0, expandBtn);
+        var homeBtn = Ui.Button(Ui.Glyph(Ui.GlyphHome, 16, 1.6), 36, 36, 10, ShowHome, "처음 화면으로");
+        homeBtn.Margin = new Thickness(0, -6, 0, -6);
+        DockPanel.SetDock(homeBtn, Dock.Right);
+        header.Children.Insert(2, homeBtn); // 폴더 열기 단추 왼쪽
         header.Margin = new Thickness(0, 0, 0, 4);
         _top.Children.Add(header);
 
@@ -63,13 +67,23 @@ partial class GroupPanel
             msg.HorizontalAlignment = HorizontalAlignment.Center;
             msg.Margin = new Thickness(0, 12, 0, 12);
             _root.Children.Add(msg);
-            _root.Children.Add(Ui.Pill("다시 연결", true, () =>
+            var choices = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
+            var relink = Ui.Pill("다시 연결", true, () =>
             {
                 if (PickFolder(g.Name + " 폴더 다시 연결") is not { } p) return;
                 g.FolderPath = p;
                 App.Save();
                 ShowGroup(g);
+            });
+            relink.Margin = new Thickness(0, 0, 8, 0);
+            choices.Children.Add(relink);
+            choices.Children.Add(Ui.Pill("그룹 삭제", false, () =>
+            {
+                if (Directory.Exists(g.FolderPath)) { ShowGroup(g); return; } // 그사이 폴더가 돌아왔으면 지우지 않는다
+                if (!Dlg.Confirm("그룹 삭제", $"'{g.Name}' 그룹을 삭제하시겠습니까?\n폴더를 찾을 수 없으므로 그룹만 삭제합니다.", "삭제")) return;
+                RemoveGroup(g);
             }));
+            _root.Children.Add(choices);
             return;
         }
 
@@ -113,6 +127,56 @@ partial class GroupPanel
         _pending = null;
         RefreshFooter();
         ShowGroup(to);
+    }
+
+    /// <summary>
+    /// 안쪽 폴더 제목을 눌러 실제 폴더 이름을 바꾼다. 같은 이름이 있으면 덮어쓰지 않고 "이름 (2)"로 바꾸며,
+    /// 알림 줄에서 바로 되돌릴 수 있다. 보호된 폴더나 그룹·저장소가 걸린 폴더는 바꾸지 않는다.
+    /// </summary>
+    void RenameInner(Group g)
+    {
+        if (!g.IsInner) return;
+        if (Ui.Busy != 0) { Dlg.Info("파일 작업이 끝난 뒤 다시 시도하십시오."); return; }
+        if (IsMoving(g.Root)) return; // 알림은 IsMoving이 보여 준다
+        var old = g.FolderPath;
+        if (Launcher.IsProtectedFolder(old)) { Dlg.Info($"'{g.Name}'은(는) 보호된 폴더이므로 이름을 변경할 수 없습니다."); return; }
+        if (GroupOut.HoldsGroups(Cfg, old)) { Dlg.Info($"'{g.Name}'은(는) 그룹으로 추가된 폴더이거나 안에 그룹이 있어 이름을 변경할 수 없습니다."); return; }
+        var n = Dlg.Input("폴더 이름", g.Name)?.Trim();
+        if (string.IsNullOrEmpty(n) || n == g.Name || Ui.Busy != 0 || _open != g) return;
+
+        StopWatching(); // 보고 있는 폴더라 감시를 풀어야 이름을 바꿀 수 있다
+        var r = FolderOps.RenameFolder(old, n);
+        if (!r.Ok) { Dlg.Info($"폴더 이름을 변경할 수 없습니다.\n{r.Error}"); ShowGroup(g); return; }
+        App.Undo.RenameFolder(old, r.Dest);
+        RenameInOrder(g.Parent, old, r.Dest);
+        var renamed = g.Parent.Inner(r.Dest);
+        MoveTo(g, renamed);
+
+        var newName = Path.GetFileName(r.Dest);
+        // 새 이름은 제목에 보이므로 알림은 짧게 (긴 이름이면 잘린다)
+        ShowToast(newName == n ? "폴더 이름을 변경했습니다." : "같은 이름이 있어 번호를 붙였습니다.", "실행 취소", () =>
+        {
+            if (Ui.Busy != 0) { Dlg.Info("파일 작업이 끝난 뒤 다시 시도하십시오."); return; }
+            var now = _open;
+            bool viewing = now != null && Storage.IsSameOrInside(now.FolderPath, r.Dest); // 그 폴더나 그 안을 보는 중
+            if (viewing) StopWatching();
+            var back = FolderOps.RenameFolder(r.Dest, Path.GetFileName(old));
+            if (!back.Ok) { Dlg.Info($"되돌릴 수 없습니다.\n{back.Error}"); if (viewing) ShowGroup(now); return; }
+            App.Undo.RenameFolder(r.Dest, back.Dest);
+            RenameInOrder(renamed.Parent, r.Dest, back.Dest);
+            if (viewing) MoveTo(now, renamed.Parent.Inner(back.Dest)); // 안쪽을 보고 있었으면 되돌린 폴더로 간다
+            else if (now != null) ShowGroup(now);
+        });
+    }
+
+    /// <summary>아이콘 순서(파일 이름으로 저장)에 있던 폴더 이름을 새 이름으로 바꾼다. 순서는 그룹 첫 화면에만 있다.</summary>
+    static void RenameInOrder(Group parent, string oldPath, string newPath)
+    {
+        if (parent.IsInner || parent.ItemOrder is not { } order) return;
+        int i = order.FindIndex(x => string.Equals(x, Path.GetFileName(oldPath), StringComparison.OrdinalIgnoreCase));
+        if (i < 0) return;
+        order[i] = Path.GetFileName(newPath);
+        App.Save();
     }
 
     /// <summary>뒤로 가기: 안쪽 폴더면 한 단계 위로, 아니면 그룹 목록으로.</summary>
@@ -346,9 +410,11 @@ partial class GroupPanel
 
         // 프로그램 바로 가기·사이트는 임시 파일이라 이동해도 원본에 영향이 없다
         bool isDir = Directory.Exists(path);
-        bool canMove = !(isDir && Launcher.IsProtectedFolder(path));
+        bool holdsGroups = isDir && GroupOut.HoldsGroups(Cfg, path); // 옮기면 그 그룹이 끊어진다
+        bool canMove = !(isDir && Launcher.IsProtectedFolder(path)) && !holdsGroups;
         var options = canMove ? new[] { "취소", "복사", "이동" } : new[] { "취소", "복사" };
-        var note = !canMove ? "\n\n보호된 폴더이므로 이동할 수 없습니다."
+        var note = holdsGroups ? "\n\n그룹으로 추가된 폴더이거나 안에 그룹이 있어 이동할 수 없습니다."
+                 : !canMove ? "\n\n보호된 폴더이므로 이동할 수 없습니다."
                  : g.IsFolder ? "" : "\n\n이동하면 그룹에서 제거됩니다.";
         var pick = Dlg.Choose("그룹 밖으로 내보내기", $"'{it.Name}'을(를) 다음 폴더로 내보내시겠습니까?\n{folder}{note}", options);
         if (pick <= 0) return;

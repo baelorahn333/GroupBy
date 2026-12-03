@@ -12,15 +12,12 @@ public record GridSize(int Columns, int Rows)
 
     public const int MinSingleRowMax = 2;
 
-    /// <summary>"4x3", "4*3", "4×3"은 열×행으로, "3,4"는 행,열로 읽는다. 둘 다 4열 3행이다.</summary>
+    /// <summary>직접 입력한 배열을 읽는다. 행,열 한 가지만 받는다("3,4"는 3행 4열). "4x3" 같은 다른 형식은 받지 않는다.</summary>
     public static bool TryParse(string text, out GridSize grid)
     {
         grid = SingleRow;
-        var parts = (text ?? "").Split(',', '，');
-        bool rowsFirst = parts.Length == 2;
-        var p = rowsFirst ? parts : (text ?? "").Split('x', 'X', '*', '×');
-        if (p.Length != 2 || !int.TryParse(p[0].Trim(), out var a) || !int.TryParse(p[1].Trim(), out var b)) return false;
-        var (c, r) = rowsFirst ? (b, a) : (a, b);
+        var p = (text ?? "").Split(',', '，');
+        if (p.Length != 2 || !int.TryParse(p[0].Trim(), out var r) || !int.TryParse(p[1].Trim(), out var c)) return false;
         var g = new GridSize(c, r);
         if (c < 1 || !g.IsValid) return false;
         grid = g;

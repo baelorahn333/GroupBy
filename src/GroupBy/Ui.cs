@@ -65,6 +65,8 @@ static class Ui
     public const string GlyphGrid = "M3 3 H10 V10 H3 Z M14 3 H21 V10 H14 Z M3 14 H10 V21 H3 Z M14 14 H21 V21 H14 Z";
     public const string GlyphMaximize = "M4 4 H20 V20 H4 Z";
     public const string GlyphRestore = "M8 8 H20 V20 H8 Z M4 16 V4 H16";
+    // 사용자가 고른 집 아이콘 (둥근 모서리 지붕과 문)
+    public const string GlyphHome = "M3.5 13 V20.5 A1.5 1.5 0 0 0 5 22 H9.25 V17 A2.75 2.75 0 0 1 14.75 17 V22 H19 A1.5 1.5 0 0 0 20.5 20.5 V13 H21.2 A1.2 1.2 0 0 0 22 11 L13.1 2.4 A1.6 1.6 0 0 0 10.9 2.4 L2 11 A1.2 1.2 0 0 0 2.8 13 Z";
     public const string GlyphBack = "M15 18 L9 12 L15 6";
     public const string GlyphUsb = "M9 2 H15 V8 H9 Z M7 8 H17 V19 A3 3 0 0 1 14 22 H10 A3 3 0 0 1 7 19 Z M11 4.5 V5.5 M13 4.5 V5.5";
     public const string GlyphPlus = "M12 5 V19 M5 12 H19";
@@ -98,6 +100,26 @@ static class Ui
         {
             Width = w, Height = h, CornerRadius = new CornerRadius(radius), Background = Brushes.Transparent,
             Child = content, Cursor = Cursors.Hand, ToolTip = tip, Focusable = false,
+        };
+        b.MouseEnter += (s, e) => b.Background = Hover;
+        b.MouseLeave += (s, e) => b.Background = Brushes.Transparent;
+        b.MouseLeftButtonUp += (s, e) => { e.Handled = true; click?.Invoke(); };
+        return b;
+    }
+
+    /// <summary>
+    /// 눌러서 동작하는 제목 글자. 마우스를 올리면 버튼처럼 둥근 바탕이 밝아진다.
+    /// 바탕이 글자 양옆으로 나가도록 여백만큼 밖으로 내밀어 글자 위치는 그대로 둔다.
+    /// </summary>
+    public static Border TitleButton(TextBlock text, Action click, string tip, Cursor cursor)
+    {
+        const double pad = 8;
+        text.VerticalAlignment = VerticalAlignment.Center;
+        var b = new Border
+        {
+            Height = 36, CornerRadius = new CornerRadius(10), Background = Brushes.Transparent, Padding = new Thickness(pad, 0, pad, 0),
+            Margin = new Thickness(-pad, -6, 0, -6), HorizontalAlignment = HorizontalAlignment.Left,
+            Child = text, Cursor = cursor, ToolTip = tip, Focusable = false,
         };
         b.MouseEnter += (s, e) => b.Background = Hover;
         b.MouseLeave += (s, e) => b.Background = Brushes.Transparent;

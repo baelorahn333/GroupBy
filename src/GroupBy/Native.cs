@@ -57,6 +57,30 @@ static class Native
 
     public static void TrimWorkingSet() => EmptyWorkingSet(GetCurrentProcess());
 
+    [DllImport("user32.dll")] static extern IntPtr SendMessageTimeout(IntPtr h, uint msg, IntPtr w, IntPtr l, uint flags, uint timeout, out IntPtr result);
+    const uint LVM_GETSELECTEDCOUNT = 0x1032, SMTO_ABORTIFHUNG = 0x2;
+
+    /// <summary>바탕화면에서 선택된 아이콘 수. 바탕화면 목록을 찾지 못하면 -1.</summary>
+    public static int DesktopSelectedCount()
+    {
+        // 바탕화면 아이콘 목록: Progman 또는 WorkerW 아래 SHELLDLL_DefView 아래 SysListView32
+        IntPtr view = FindWindowEx(FindWindowEx(IntPtr.Zero, IntPtr.Zero, "Progman", null), IntPtr.Zero, "SHELLDLL_DefView", null);
+        if (view == IntPtr.Zero)
+            EnumWindows((h, l) =>
+            {
+                var cls = new StringBuilder(32);
+                GetClassName(h, cls, 32);
+                if (!FocusRule.IsDesktop(cls.ToString())) return true; // 파일 열기 창에도 같은 목록이 있으므로 바탕화면 창만 본다
+                var v = FindWindowEx(h, IntPtr.Zero, "SHELLDLL_DefView", null);
+                if (v == IntPtr.Zero) return true;
+                view = v;
+                return false;
+            }, IntPtr.Zero);
+        var list = view == IntPtr.Zero ? IntPtr.Zero : FindWindowEx(view, IntPtr.Zero, "SysListView32", null);
+        if (list == IntPtr.Zero) return -1;
+        return SendMessageTimeout(list, LVM_GETSELECTEDCOUNT, IntPtr.Zero, IntPtr.Zero, SMTO_ABORTIFHUNG, 100, out var n) == IntPtr.Zero ? -1 : (int)n;
+    }
+
     /// <summary>마우스 아래 최상위 창과 그 종류 이름</summary>
     public static (IntPtr Window, string Class) WindowAtCursor()
     {
