@@ -4,9 +4,19 @@
 
 ## 설치
 
+### 👉 [**GroupBy.exe 내려받기**](https://github.com/baelorahn333/GroupBy/releases/latest/download/GroupBy.exe) 👈
+
 **`GroupBy.exe` 파일 하나만 있으면 됩니다.** 따로 설치하거나 다른 프로그램(.NET 등)을 받을 필요가 없습니다.
 
-1. [최신 릴리스](../../releases/latest)에서 **`GroupBy.exe`**를 내려받습니다.
+[릴리스 페이지](../../releases/latest)의 **Assets**에는 파일이 3개 보입니다. **`GroupBy.exe`만 받으십시오.**
+
+| Assets에 보이는 파일 | 받아야 합니까? |
+| --- | --- |
+| **`GroupBy.exe`** | ✅ **이것이 프로그램입니다. 이것만 받으십시오.** |
+| Source code (zip) | ❌ 받지 마십시오. 개발자용 코드입니다. |
+| Source code (tar.gz) | ❌ 받지 마십시오. 개발자용 코드입니다. |
+
+1. 위 링크를 눌러 **`GroupBy.exe`**를 내려받습니다.
 2. 원하는 폴더에 저장합니다. 예: `C:\GroupBy\GroupBy.exe`
 3. 파일을 마우스 오른쪽 단추로 클릭한 다음 **작업 표시줄에 고정**을 선택합니다. 메뉴에 없으면 **추가 옵션 표시**를 먼저 선택합니다.
 4. 작업표시줄의 아이콘을 클릭하면 패널이 열립니다.
